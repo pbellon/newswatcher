@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Newswatcher — le briefing tech du matin : IA, Dev, Sécu." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#1e1e2e" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Newswatcher</title>
+    <script>
+      // Applique le thème avant le premier rendu (évite le flash clair/sombre).
+      (function () {
+        try {
+          var t = localStorage.getItem("newswatcher:theme");
+          if (t !== "light" && t !== "dark") {
+            t = "dark";
+          }
+          document.documentElement.dataset.theme = t;
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute("content", t === "light" ? "#f7f4ee" : "#1e1e2e");
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

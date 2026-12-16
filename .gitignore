@@ -1,0 +1,23 @@
+# Local runtime data & SQLite
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Local secrets & direnv cache
+.env
+.env.local
+.env.*.local
+.direnv/
+
+# Build outputs
+/newswatcher
+bin/
+result
+result-*
+
+# Frontend (step 1.4)
+web/node_modules/
+web/dist/
