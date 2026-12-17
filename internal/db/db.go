@@ -17,6 +17,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"newswatcher/internal/db/sqlcgen"
 )
 
 //go:embed migrations/*.sql
@@ -28,6 +30,7 @@ var ErrNotFound = sql.ErrNoRows
 // Store wraps SQLite persistence for Newswatcher.
 type Store struct {
 	sql *sql.DB
+	q   *sqlcgen.Queries
 }
 
 // Source represents a clean, user-facing citation attached to a story.
@@ -148,7 +151,10 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("ping sqlite %q: %w", path, err)
 	}
 
-	store := &Store{sql: sqlDB}
+	store := &Store{
+		sql: sqlDB,
+		q:   sqlcgen.New(sqlDB),
+	}
 	if err := store.migrate(context.Background()); err != nil {
 		_ = sqlDB.Close()
 		return nil, err
@@ -268,34 +274,24 @@ func (s *Store) RecentStoryTitles(ctx context.Context, domain, beforeDate string
 	if lookbackDays <= 0 {
 		return nil, nil
 	}
-	rows, err := s.sql.QueryContext(ctx, `
-		SELECT e.date, st.topic, st.title
-		FROM stories st
-		JOIN editions e ON e.id = st.edition_id
-		WHERE e.domain = ?
-		  AND e.date < ?
-		  AND e.id IN (
-			SELECT id FROM editions
-			WHERE domain = ? AND date < ?
-			ORDER BY date DESC
-			LIMIT ?
-		  )
-		ORDER BY e.date DESC, st.rank ASC
-	`, domain, beforeDate, domain, beforeDate, lookbackDays)
+	rows, err := s.q.RecentStoryTitles(ctx, sqlcgen.RecentStoryTitlesParams{
+		Domain:       domain,
+		BeforeDate:   beforeDate,
+		LookbackDays: int64(lookbackDays),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("query recent story titles: %w", err)
 	}
-	defer rows.Close()
 
-	var out []RecentStory
-	for rows.Next() {
-		var r RecentStory
-		if err := rows.Scan(&r.Date, &r.Topic, &r.Title); err != nil {
-			return nil, fmt.Errorf("scan recent story title: %w", err)
-		}
-		out = append(out, r)
+	out := make([]RecentStory, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, RecentStory{
+			Date:  r.Date,
+			Topic: r.Topic,
+			Title: r.Title,
+		})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SaveEdition atomically upserts an edition and replaces its stories.
@@ -306,27 +302,26 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	qtx := s.q.WithTx(tx)
+
 	genAt := in.GeneratedAt.UTC()
 	if genAt.IsZero() {
 		genAt = time.Now().UTC()
 	}
 
-	var editionID int64
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO editions (domain, date, generated_at, status, model_used, raw_count)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(domain, date) DO UPDATE SET
-			generated_at = excluded.generated_at,
-			status = excluded.status,
-			model_used = excluded.model_used,
-			raw_count = excluded.raw_count
-		RETURNING id
-	`, in.Domain, in.Date, genAt.Format(time.RFC3339), in.Status, in.ModelUsed, in.RawCount).Scan(&editionID)
+	editionID, err := qtx.UpsertEdition(ctx, sqlcgen.UpsertEditionParams{
+		Domain:      in.Domain,
+		Date:        in.Date,
+		GeneratedAt: genAt.Format(time.RFC3339),
+		Status:      in.Status,
+		ModelUsed:   in.ModelUsed,
+		RawCount:    int64(in.RawCount),
+	})
 	if err != nil {
 		return SaveEditionResult{}, fmt.Errorf("upsert edition (%s, %s): %w", in.Domain, in.Date, err)
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM stories WHERE edition_id = ?`, editionID); err != nil {
+	if err := qtx.DeleteStoriesByEdition(ctx, editionID); err != nil {
 		return SaveEditionResult{}, fmt.Errorf("clear prior stories for edition %d: %w", editionID, err)
 	}
 
@@ -349,26 +344,19 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 			return SaveEditionResult{}, fmt.Errorf("marshal tags for %q: %w", st.Title, err)
 		}
 
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO stories (
-				edition_id, domain, topic, importance, rank,
-				title, hook, summary, why_it_matters,
-				sources_json, tags_json
-			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`,
-			editionID,
-			in.Domain,
-			st.Topic,
-			st.Importance,
-			st.Rank,
-			st.Title,
-			st.Hook,
-			st.Summary,
-			st.WhyItMatters,
-			string(sourcesJSON),
-			string(tagsJSON),
-		); err != nil {
+		if err := qtx.InsertStory(ctx, sqlcgen.InsertStoryParams{
+			EditionID:    editionID,
+			Domain:       in.Domain,
+			Topic:        st.Topic,
+			Importance:   st.Importance,
+			Rank:         int64(st.Rank),
+			Title:        st.Title,
+			Hook:         st.Hook,
+			Summary:      st.Summary,
+			WhyItMatters: st.WhyItMatters,
+			SourcesJson:  string(sourcesJSON),
+			TagsJson:     string(tagsJSON),
+		}); err != nil {
 			return SaveEditionResult{}, fmt.Errorf("insert story %q: %w", st.Title, err)
 		}
 	}
@@ -389,25 +377,17 @@ func (s *Store) InsertRunLog(ctx context.Context, log RunLog) (int64, error) {
 	if strings.TrimSpace(usageJSON) == "" {
 		usageJSON = "{}"
 	}
-	var id int64
-	err := s.sql.QueryRowContext(ctx, `
-		INSERT INTO run_logs (
-			domain, started_at, finished_at, status,
-			items_fetched, stories_created, model_used, token_usage_json, error_text
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		RETURNING id
-	`,
-		log.Domain,
-		log.StartedAt.UTC().Format(time.RFC3339),
-		log.FinishedAt.UTC().Format(time.RFC3339),
-		log.Status,
-		log.ItemsFetched,
-		log.StoriesCreated,
-		log.ModelUsed,
-		usageJSON,
-		log.ErrorText,
-	).Scan(&id)
+	id, err := s.q.InsertRunLog(ctx, sqlcgen.InsertRunLogParams{
+		Domain:         log.Domain,
+		StartedAt:      log.StartedAt.UTC().Format(time.RFC3339),
+		FinishedAt:     log.FinishedAt.UTC().Format(time.RFC3339),
+		Status:         log.Status,
+		ItemsFetched:   int64(log.ItemsFetched),
+		StoriesCreated: int64(log.StoriesCreated),
+		ModelUsed:      log.ModelUsed,
+		TokenUsageJson: usageJSON,
+		ErrorText:      log.ErrorText,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("insert run_log: %w", err)
 	}
@@ -416,77 +396,38 @@ func (s *Store) InsertRunLog(ctx context.Context, log RunLog) (int64, error) {
 
 // GetEditionByDate returns an edition and its ordered stories for a (domain, date) pair.
 func (s *Store) GetEditionByDate(ctx context.Context, domain, date string) (*Edition, []Story, error) {
-	var ed Edition
-	var genAtStr string
-	var readAtStr sql.NullString
-	err := s.sql.QueryRowContext(ctx, `
-		SELECT id, domain, date, generated_at, status, model_used, raw_count, read_at
-		FROM editions
-		WHERE domain = ? AND date = ?
-	`, domain, date).Scan(
-		&ed.ID, &ed.Domain, &ed.Date, &genAtStr, &ed.Status, &ed.ModelUsed, &ed.RawCount, &readAtStr,
-	)
+	row, err := s.q.GetEditionByDate(ctx, sqlcgen.GetEditionByDateParams{
+		Domain: domain,
+		Date:   date,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	ed.GeneratedAt, err = time.Parse(time.RFC3339, genAtStr)
+	ed, err := mapEdition(row)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse edition generated_at: %w", err)
+		return nil, nil, err
 	}
-	ed.ReadAt = parseNullTime(readAtStr)
 
-	rows, err := s.sql.QueryContext(ctx, `
-		SELECT id, edition_id, domain, topic, importance, rank,
-		       title, hook, summary, why_it_matters,
-		       sources_json, tags_json,
-		       first_viewed_at, last_viewed_at, read_at, dismissed_at, saved_at,
-		       feedback, feedback_reason
-		FROM stories
-		WHERE edition_id = ?
-		ORDER BY
-			CASE importance WHEN 'top' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,
-			rank ASC,
-			id ASC
-	`, ed.ID)
+	storyRows, err := s.q.ListStoriesByEdition(ctx, ed.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query stories for edition %d: %w", ed.ID, err)
 	}
-	defer rows.Close()
 
-	stories := make([]Story, 0)
-	for rows.Next() {
-		var st Story
-		var sourcesJSON, tagsJSON string
-		var firstViewed, lastViewed, readAt, dismissedAt, savedAt, feedback, feedbackReason sql.NullString
-		if err := rows.Scan(
-			&st.ID, &st.EditionID, &st.Domain, &st.Topic, &st.Importance, &st.Rank,
-			&st.Title, &st.Hook, &st.Summary, &st.WhyItMatters,
-			&sourcesJSON, &tagsJSON,
-			&firstViewed, &lastViewed, &readAt, &dismissedAt, &savedAt,
-			&feedback, &feedbackReason,
-		); err != nil {
-			return nil, nil, fmt.Errorf("scan story: %w", err)
-		}
-		st.EditionDate = ed.Date
-		if err := populateStoryJSONFields(&st, sourcesJSON, tagsJSON); err != nil {
+	stories := make([]Story, 0, len(storyRows))
+	for _, r := range storyRows {
+		st, err := mapStoryFields(
+			r.ID, r.EditionID, ed.Date, r.Domain, r.Topic, r.Importance, r.Rank,
+			r.Title, r.Hook, r.Summary, r.WhyItMatters,
+			r.SourcesJson, r.TagsJson,
+			r.FirstViewedAt, r.LastViewedAt, r.ReadAt, r.DismissedAt, r.SavedAt,
+			r.Feedback, r.FeedbackReason,
+		)
+		if err != nil {
 			return nil, nil, err
-		}
-		st.FirstViewedAt = parseNullTime(firstViewed)
-		st.LastViewedAt = parseNullTime(lastViewed)
-		st.ReadAt = parseNullTime(readAt)
-		st.DismissedAt = parseNullTime(dismissedAt)
-		st.SavedAt = parseNullTime(savedAt)
-		if feedback.Valid {
-			v := feedback.String
-			st.Feedback = &v
-		}
-		if feedbackReason.Valid {
-			v := feedbackReason.String
-			st.FeedbackReason = &v
 		}
 		stories = append(stories, st)
 	}
-	return &ed, stories, rows.Err()
+	return &ed, stories, nil
 }
 
 // ListRunLogs returns the most recent run logs for a domain.
@@ -494,34 +435,49 @@ func (s *Store) ListRunLogs(ctx context.Context, domain string, limit int) ([]Ru
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.sql.QueryContext(ctx, `
-		SELECT id, domain, started_at, finished_at, status,
-		       items_fetched, stories_created, model_used, token_usage_json, error_text
-		FROM run_logs
-		WHERE domain = ?
-		ORDER BY started_at DESC, id DESC
-		LIMIT ?
-	`, domain, limit)
+	rows, err := s.q.ListRunLogs(ctx, sqlcgen.ListRunLogsParams{
+		Domain: domain,
+		Limit:  int64(limit),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("query run_logs: %w", err)
 	}
-	defer rows.Close()
 
-	var logs []RunLog
-	for rows.Next() {
-		var l RunLog
-		var startedStr, finishedStr string
-		if err := rows.Scan(
-			&l.ID, &l.Domain, &startedStr, &finishedStr, &l.Status,
-			&l.ItemsFetched, &l.StoriesCreated, &l.ModelUsed, &l.TokenUsageJSON, &l.ErrorText,
-		); err != nil {
-			return nil, fmt.Errorf("scan run_log: %w", err)
-		}
-		l.StartedAt, _ = time.Parse(time.RFC3339, startedStr)
-		l.FinishedAt, _ = time.Parse(time.RFC3339, finishedStr)
-		logs = append(logs, l)
+	logs := make([]RunLog, 0, len(rows))
+	for _, r := range rows {
+		startedAt, _ := time.Parse(time.RFC3339, r.StartedAt)
+		finishedAt, _ := time.Parse(time.RFC3339, r.FinishedAt)
+		logs = append(logs, RunLog{
+			ID:             r.ID,
+			Domain:         r.Domain,
+			StartedAt:      startedAt,
+			FinishedAt:     finishedAt,
+			Status:         r.Status,
+			ItemsFetched:   int(r.ItemsFetched),
+			StoriesCreated: int(r.StoriesCreated),
+			ModelUsed:      r.ModelUsed,
+			TokenUsageJSON: r.TokenUsageJson,
+			ErrorText:      r.ErrorText,
+		})
 	}
-	return logs, rows.Err()
+	return logs, nil
+}
+
+func mapEdition(row sqlcgen.Edition) (Edition, error) {
+	genAt, err := time.Parse(time.RFC3339, row.GeneratedAt)
+	if err != nil {
+		return Edition{}, fmt.Errorf("parse edition generated_at: %w", err)
+	}
+	return Edition{
+		ID:          row.ID,
+		Domain:      row.Domain,
+		Date:        row.Date,
+		GeneratedAt: genAt,
+		Status:      row.Status,
+		ModelUsed:   row.ModelUsed,
+		RawCount:    int(row.RawCount),
+		ReadAt:      parseNullTime(row.ReadAt),
+	}, nil
 }
 
 func parseNullTime(ns sql.NullString) *time.Time {

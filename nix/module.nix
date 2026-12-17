@@ -146,7 +146,7 @@ in
           (lib.getExe cfg.package)
           "serve"
           "--config"
-          (toString cfg.configFile)
+          "${cfg.configFile}"
           "--db"
           dbPath
           "--listen"
@@ -169,9 +169,9 @@ in
           (lib.getExe cfg.package)
           "run"
           "--config"
-          (toString cfg.configFile)
+          "${cfg.configFile}"
           "--profile"
-          (toString cfg.profileFile)
+          "${cfg.profileFile}"
           "--db"
           dbPath
         ];

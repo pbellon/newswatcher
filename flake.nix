@@ -75,6 +75,7 @@
               fileset = lib.fileset.unions [
                 ./go.mod
                 ./go.sum
+                ./sqlc.yaml
                 ./cmd
                 ./internal
                 ./config
@@ -83,6 +84,7 @@
               ];
             };
             vendorHash = "sha256-/Rm0rpiBQzwW4KNkVR0g3/dnE3z8qK6bZEQNIKZPbJU=";
+            nativeBuildInputs = [ pkgs.sqlc ];
             subPackages = [ "cmd/newswatcher" ];
             tags = [ "embedweb" ];
             env.CGO_ENABLED = 0;
@@ -92,9 +94,10 @@
               cp -r --no-preserve=mode ${web} web/dist
             '';
 
-            # buildGoModule limits default checkPhase to subPackages; run all Go tests.
+            # buildGoModule limits default checkPhase to subPackages; run sqlc drift check and all Go tests.
             checkPhase = ''
               runHook preCheck
+              sqlc diff --no-remote
               export GOFLAGS=''${GOFLAGS//-trimpath/}
               go test -tags=embedweb -p "$NIX_BUILD_CORES" ./...
               runHook postCheck
@@ -129,6 +132,7 @@
               pkgs.nodejs
               pkgs.oxfmt
               pkgs.oxlint
+              pkgs.sqlc
               pkgs.sqlite
             ];
           };

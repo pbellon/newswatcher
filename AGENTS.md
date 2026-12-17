@@ -18,8 +18,9 @@ Durable architecture and development rules live under `docs/`; keep this file co
 
 Run commands inside `nix develop` (or `direnv exec .`):
 
-- **Backend (`cmd/`, `internal/`, `config/`)**:
+- **Backend (`cmd/`, `internal/`, `config/`, `sqlc.yaml`)**:
   ```bash
+  sqlc diff --no-remote
   go vet ./...
   go test -race -count=1 ./...
   ```

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"newswatcher/internal/db/sqlcgen"
 )
 
 // EditionSummary is an edition row enriched with story and unread counts for API responses.
@@ -68,59 +70,44 @@ func (s *Store) ListEditions(ctx context.Context, domain string, limit int) ([]E
 	if limit <= 0 {
 		limit = 30
 	}
-	rows, err := s.sql.QueryContext(ctx, `
-		SELECT
-			e.id, e.domain, e.date, e.generated_at, e.status, e.model_used, e.raw_count, e.read_at,
-			COUNT(st.id) AS story_count,
-			COALESCE(SUM(CASE WHEN st.read_at IS NULL AND st.dismissed_at IS NULL AND st.id IS NOT NULL THEN 1 ELSE 0 END), 0) AS unread_count
-		FROM editions e
-		LEFT JOIN stories st ON st.edition_id = e.id
-		WHERE e.domain = ?
-		GROUP BY e.id
-		ORDER BY e.date DESC, e.id DESC
-		LIMIT ?
-	`, domain, limit)
+	rows, err := s.q.ListEditions(ctx, sqlcgen.ListEditionsParams{
+		Domain: domain,
+		Limit:  int64(limit),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list editions: %w", err)
 	}
-	defer rows.Close()
 
-	out := make([]EditionSummary, 0)
-	for rows.Next() {
-		var ed EditionSummary
-		var genAtStr string
-		var readAtStr sql.NullString
-		if err := rows.Scan(
-			&ed.ID, &ed.Domain, &ed.Date, &genAtStr, &ed.Status, &ed.ModelUsed, &ed.RawCount, &readAtStr,
-			&ed.StoryCount, &ed.UnreadCount,
-		); err != nil {
-			return nil, fmt.Errorf("scan edition summary: %w", err)
-		}
-		ed.GeneratedAt, err = time.Parse(time.RFC3339, genAtStr)
+	out := make([]EditionSummary, 0, len(rows))
+	for _, r := range rows {
+		genAt, err := time.Parse(time.RFC3339, r.GeneratedAt)
 		if err != nil {
 			return nil, fmt.Errorf("parse edition generated_at: %w", err)
 		}
-		ed.ReadAt = parseNullTime(readAtStr)
-		out = append(out, ed)
+		out = append(out, EditionSummary{
+			ID:          r.ID,
+			Domain:      r.Domain,
+			Date:        r.Date,
+			GeneratedAt: genAt,
+			Status:      r.Status,
+			ModelUsed:   r.ModelUsed,
+			RawCount:    int(r.RawCount),
+			StoryCount:  int(r.StoryCount),
+			UnreadCount: int(r.UnreadCount),
+			ReadAt:      parseNullTime(r.ReadAt),
+		})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // GetLatestEdition returns the most recent edition (by date DESC) for a domain, along with
 // prev/next dates and ordered stories. Returns ErrNotFound if no edition exists.
 func (s *Store) GetLatestEdition(ctx context.Context, domain string) (*EditionDetail, error) {
-	var date string
-	err := s.sql.QueryRowContext(ctx, `
-		SELECT date
-		FROM editions
-		WHERE domain = ?
-		ORDER BY date DESC, id DESC
-		LIMIT 1
-	`, domain).Scan(&date)
+	edRow, err := s.q.GetLatestEdition(ctx, domain)
 	if err != nil {
 		return nil, err
 	}
-	return s.GetEditionDetailByDate(ctx, domain, date)
+	return s.GetEditionDetailByDate(ctx, domain, edRow.Date)
 }
 
 // GetEditionDetailByDate returns the full edition detail for a (domain, date) pair.
@@ -167,12 +154,21 @@ func (s *Store) GetEditionDetailByDate(ctx context.Context, domain, date string)
 }
 
 func (s *Store) adjacentEditionDate(ctx context.Context, domain, date string, prev bool) (*string, error) {
-	query := `SELECT date FROM editions WHERE domain = ? AND date > ? ORDER BY date ASC LIMIT 1`
+	var (
+		adj string
+		err error
+	)
 	if prev {
-		query = `SELECT date FROM editions WHERE domain = ? AND date < ? ORDER BY date DESC LIMIT 1`
+		adj, err = s.q.GetPrevEditionDate(ctx, sqlcgen.GetPrevEditionDateParams{
+			Domain: domain,
+			Date:   date,
+		})
+	} else {
+		adj, err = s.q.GetNextEditionDate(ctx, sqlcgen.GetNextEditionDateParams{
+			Domain: domain,
+			Date:   date,
+		})
 	}
-	var adj string
-	err := s.sql.QueryRowContext(ctx, query, domain, date).Scan(&adj)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -191,42 +187,41 @@ func (s *Store) SetEditionRead(ctx context.Context, editionID int64, read bool, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var exists int64
-	if err := tx.QueryRowContext(ctx, `SELECT id FROM editions WHERE id = ?`, editionID).Scan(&exists); err != nil {
+	qtx := s.q.WithTx(tx)
+
+	if _, err := qtx.GetEditionByID(ctx, editionID); err != nil {
 		return nil, err
 	}
 
 	if read {
-		ts := now.UTC().Format(time.RFC3339)
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE editions SET read_at = COALESCE(read_at, ?) WHERE id = ?`, ts, editionID,
-		); err != nil {
+		ts := sql.NullString{String: now.UTC().Format(time.RFC3339), Valid: true}
+		if err := qtx.SetEditionReadAt(ctx, sqlcgen.SetEditionReadAtParams{
+			ReadAt: ts,
+			ID:     editionID,
+		}); err != nil {
 			return nil, fmt.Errorf("mark edition read: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE stories SET read_at = COALESCE(read_at, ?) WHERE edition_id = ? AND dismissed_at IS NULL`, ts, editionID,
-		); err != nil {
+		if err := qtx.MarkEditionStoriesRead(ctx, sqlcgen.MarkEditionStoriesReadParams{
+			ReadAt:    ts,
+			EditionID: editionID,
+		}); err != nil {
 			return nil, fmt.Errorf("mark edition stories read: %w", err)
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE editions SET read_at = NULL WHERE id = ?`, editionID,
-		); err != nil {
+		if err := qtx.ClearEditionReadAt(ctx, editionID); err != nil {
 			return nil, fmt.Errorf("mark edition unread: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE stories SET read_at = NULL, dismissed_at = NULL WHERE edition_id = ?`, editionID,
-		); err != nil {
+		if err := qtx.ResetEditionStoriesState(ctx, editionID); err != nil {
 			return nil, fmt.Errorf("mark edition stories unread: %w", err)
 		}
 	}
 
-	var readAtStr sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT read_at FROM editions WHERE id = ?`, editionID).Scan(&readAtStr); err != nil {
+	edRow, err := qtx.GetEditionByID(ctx, editionID)
+	if err != nil {
 		return nil, fmt.Errorf("read updated edition read_at: %w", err)
 	}
-	var unreadCount int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stories WHERE edition_id = ? AND read_at IS NULL AND dismissed_at IS NULL`, editionID).Scan(&unreadCount); err != nil {
+	counts, err := qtx.CountActiveStoriesByEdition(ctx, editionID)
+	if err != nil {
 		return nil, fmt.Errorf("count edition unread stories: %w", err)
 	}
 
@@ -236,30 +231,28 @@ func (s *Store) SetEditionRead(ctx context.Context, editionID int64, read bool, 
 
 	return &SetEditionReadResult{
 		EditionID:   editionID,
-		ReadAt:      parseNullTime(readAtStr),
-		UnreadCount: unreadCount,
+		ReadAt:      parseNullTime(edRow.ReadAt),
+		UnreadCount: int(counts.ActiveCount),
 	}, nil
 }
 
 // GetStoryByID returns a single story (with edition_date).
 // Returns ErrNotFound if storyID does not exist.
 func (s *Store) GetStoryByID(ctx context.Context, storyID int64) (*Story, error) {
-	row := s.sql.QueryRowContext(ctx, `
-		SELECT st.id, st.edition_id, e.date, st.domain, st.topic, st.importance, st.rank,
-		       st.title, st.hook, st.summary, st.why_it_matters,
-		       st.sources_json, st.tags_json,
-		       st.first_viewed_at, st.last_viewed_at, st.read_at, st.dismissed_at, st.saved_at,
-		       st.feedback, st.feedback_reason
-		FROM stories st
-		JOIN editions e ON e.id = st.edition_id
-		WHERE st.id = ?
-	`, storyID)
-
-	st, err := scanStoryWithDate(row)
+	r, err := s.q.GetStoryByID(ctx, storyID)
 	if err != nil {
 		return nil, err
 	}
-
+	st, err := mapStoryFields(
+		r.ID, r.EditionID, r.EditionDate, r.Domain, r.Topic, r.Importance, r.Rank,
+		r.Title, r.Hook, r.Summary, r.WhyItMatters,
+		r.SourcesJson, r.TagsJson,
+		r.FirstViewedAt, r.LastViewedAt, r.ReadAt, r.DismissedAt, r.SavedAt,
+		r.Feedback, r.FeedbackReason,
+	)
+	if err != nil {
+		return nil, err
+	}
 	return &st, nil
 }
 
@@ -272,88 +265,123 @@ func (s *Store) ListStories(ctx context.Context, filter StoryFilter) ([]Story, i
 		filter.Offset = 0
 	}
 
-	where := []string{"st.domain = ?"}
-	args := []any{filter.Domain}
+	onlySaved := boolToInt64(filter.Saved)
+	onlyViewed := boolToInt64(filter.Viewed)
+	topic := nullTrimmedString(filter.Topic)
+	importance := nullTrimmedString(filter.Importance)
+	fromDate := nullTrimmedString(filter.From)
+	toDate := nullTrimmedString(filter.To)
+	query := nullLowerTrimmedString(filter.Query)
 
-	if filter.Saved {
-		where = append(where, "st.saved_at IS NOT NULL")
-	}
-	if filter.Viewed {
-		where = append(where, "(st.last_viewed_at IS NOT NULL OR st.read_at IS NOT NULL) AND st.dismissed_at IS NULL")
-	}
-	if t := strings.TrimSpace(filter.Topic); t != "" {
-		where = append(where, "st.topic = ?")
-		args = append(args, t)
-	}
-	if imp := strings.TrimSpace(filter.Importance); imp != "" {
-		where = append(where, "st.importance = ?")
-		args = append(args, imp)
-	}
-	if filter.From != "" {
-		where = append(where, "e.date >= ?")
-		args = append(args, filter.From)
-	}
-	if filter.To != "" {
-		where = append(where, "e.date <= ?")
-		args = append(args, filter.To)
-	}
-	if q := strings.ToLower(strings.TrimSpace(filter.Query)); q != "" {
-		where = append(where, `(
-			instr(lower(st.title), ?) > 0
-			OR instr(lower(st.hook), ?) > 0
-			OR instr(lower(st.summary), ?) > 0
-			OR instr(lower(st.why_it_matters), ?) > 0
-			OR instr(lower(st.tags_json), ?) > 0
-			OR instr(lower(st.sources_json), ?) > 0
-		)`)
-		args = append(args, q, q, q, q, q, q)
-	}
-
-	whereSQL := strings.Join(where, " AND ")
-
-	var total int
-	countQuery := `SELECT COUNT(*) FROM stories st JOIN editions e ON e.id = st.edition_id WHERE ` + whereSQL
-	if err := s.sql.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+	total, err := s.q.CountStoriesFiltered(ctx, sqlcgen.CountStoriesFilteredParams{
+		Domain:     filter.Domain,
+		OnlySaved:  onlySaved,
+		OnlyViewed: onlyViewed,
+		Topic:      topic,
+		Importance: importance,
+		FromDate:   fromDate,
+		ToDate:     toDate,
+		Query:      query,
+	})
+	if err != nil {
 		return nil, 0, fmt.Errorf("count stories: %w", err)
 	}
 
-	orderBy := `e.date DESC, CASE st.importance WHEN 'top' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END, st.rank ASC, st.id ASC`
+	var stories []Story
 	switch {
 	case filter.Saved:
-		orderBy = `st.saved_at DESC, st.id DESC`
-	case filter.Viewed:
-		orderBy = `COALESCE(st.last_viewed_at, st.read_at) DESC, st.id DESC`
-	}
-
-	selectQuery := fmt.Sprintf(`
-		SELECT st.id, st.edition_id, e.date, st.domain, st.topic, st.importance, st.rank,
-		       st.title, st.hook, st.summary, st.why_it_matters,
-		       st.sources_json, st.tags_json,
-		       st.first_viewed_at, st.last_viewed_at, st.read_at, st.dismissed_at, st.saved_at,
-		       st.feedback, st.feedback_reason
-		FROM stories st
-		JOIN editions e ON e.id = st.edition_id
-		WHERE %s
-		ORDER BY %s
-		LIMIT ? OFFSET ?
-	`, whereSQL, orderBy)
-
-	queryArgs := append(append([]any(nil), args...), filter.Limit, filter.Offset)
-	rows, err := s.sql.QueryContext(ctx, selectQuery, queryArgs...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list stories: %w", err)
-	}
-	defer rows.Close()
-
-	stories := make([]Story, 0)
-	for rows.Next() {
-		st, err := scanStoryWithDate(rows)
+		rows, err := s.q.ListStoriesFilteredSaved(ctx, sqlcgen.ListStoriesFilteredSavedParams{
+			Domain:     filter.Domain,
+			OnlySaved:  onlySaved,
+			OnlyViewed: onlyViewed,
+			Topic:      topic,
+			Importance: importance,
+			FromDate:   fromDate,
+			ToDate:     toDate,
+			Query:      query,
+			OffsetRows: int64(filter.Offset),
+			LimitRows:  int64(filter.Limit),
+		})
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, fmt.Errorf("list stories: %w", err)
 		}
-		stories = append(stories, st)
+		stories = make([]Story, 0, len(rows))
+		for _, r := range rows {
+			st, err := mapStoryFields(
+				r.ID, r.EditionID, r.EditionDate, r.Domain, r.Topic, r.Importance, r.Rank,
+				r.Title, r.Hook, r.Summary, r.WhyItMatters,
+				r.SourcesJson, r.TagsJson,
+				r.FirstViewedAt, r.LastViewedAt, r.ReadAt, r.DismissedAt, r.SavedAt,
+				r.Feedback, r.FeedbackReason,
+			)
+			if err != nil {
+				return nil, 0, err
+			}
+			stories = append(stories, st)
+		}
+	case filter.Viewed:
+		rows, err := s.q.ListStoriesFilteredViewed(ctx, sqlcgen.ListStoriesFilteredViewedParams{
+			Domain:     filter.Domain,
+			OnlySaved:  onlySaved,
+			OnlyViewed: onlyViewed,
+			Topic:      topic,
+			Importance: importance,
+			FromDate:   fromDate,
+			ToDate:     toDate,
+			Query:      query,
+			OffsetRows: int64(filter.Offset),
+			LimitRows:  int64(filter.Limit),
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("list stories: %w", err)
+		}
+		stories = make([]Story, 0, len(rows))
+		for _, r := range rows {
+			st, err := mapStoryFields(
+				r.ID, r.EditionID, r.EditionDate, r.Domain, r.Topic, r.Importance, r.Rank,
+				r.Title, r.Hook, r.Summary, r.WhyItMatters,
+				r.SourcesJson, r.TagsJson,
+				r.FirstViewedAt, r.LastViewedAt, r.ReadAt, r.DismissedAt, r.SavedAt,
+				r.Feedback, r.FeedbackReason,
+			)
+			if err != nil {
+				return nil, 0, err
+			}
+			stories = append(stories, st)
+		}
+	default:
+		rows, err := s.q.ListStoriesFilteredArchive(ctx, sqlcgen.ListStoriesFilteredArchiveParams{
+			Domain:     filter.Domain,
+			OnlySaved:  onlySaved,
+			OnlyViewed: onlyViewed,
+			Topic:      topic,
+			Importance: importance,
+			FromDate:   fromDate,
+			ToDate:     toDate,
+			Query:      query,
+			OffsetRows: int64(filter.Offset),
+			LimitRows:  int64(filter.Limit),
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("list stories: %w", err)
+		}
+		stories = make([]Story, 0, len(rows))
+		for _, r := range rows {
+			st, err := mapStoryFields(
+				r.ID, r.EditionID, r.EditionDate, r.Domain, r.Topic, r.Importance, r.Rank,
+				r.Title, r.Hook, r.Summary, r.WhyItMatters,
+				r.SourcesJson, r.TagsJson,
+				r.FirstViewedAt, r.LastViewedAt, r.ReadAt, r.DismissedAt, r.SavedAt,
+				r.Feedback, r.FeedbackReason,
+			)
+			if err != nil {
+				return nil, 0, err
+			}
+			stories = append(stories, st)
+		}
 	}
-	return stories, total, rows.Err()
+
+	return stories, int(total), nil
 }
 
 // UpdateStoryState atomically applies partial state changes to a story and synchronizes its
@@ -377,45 +405,42 @@ func (s *Store) UpdateStoryState(ctx context.Context, storyID int64, patch Story
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var editionID int64
-	if err := tx.QueryRowContext(ctx, `SELECT edition_id FROM stories WHERE id = ?`, storyID).Scan(&editionID); err != nil {
+	qtx := s.q.WithTx(tx)
+
+	editionID, err := qtx.GetStoryEditionID(ctx, storyID)
+	if err != nil {
 		return nil, err
 	}
 
 	ts := now.UTC().Format(time.RFC3339)
-	setClauses := make([]string, 0, 7)
-	args := make([]any, 0, 8)
-
-	readSetNow := patch.Read != nil && *patch.Read
-	readClear := (patch.Read != nil && !*patch.Read) || (patch.Dismissed != nil && *patch.Dismissed)
-	dismissedSetNow := patch.Dismissed != nil && *patch.Dismissed
-	dismissedClear := (patch.Dismissed != nil && !*patch.Dismissed) || (patch.Read != nil && *patch.Read)
-
-	if readSetNow {
-		setClauses = append(setClauses, "read_at = COALESCE(read_at, ?)")
-		args = append(args, ts)
-	} else if readClear {
-		setClauses = append(setClauses, "read_at = NULL")
+	params := sqlcgen.UpdateStoryStateParams{
+		Ts: ts,
+		ID: storyID,
 	}
 
-	if dismissedSetNow {
-		setClauses = append(setClauses, "dismissed_at = COALESCE(dismissed_at, ?)")
-		args = append(args, ts)
-	} else if dismissedClear {
-		setClauses = append(setClauses, "dismissed_at = NULL")
+	// Mutual exclusivity between read and dismissed: setting one clears the other.
+	if patch.Read != nil && *patch.Read {
+		params.ReadAction = 1
+		params.DismissedAction = -1
+	} else if (patch.Read != nil && !*patch.Read) || (patch.Dismissed != nil && *patch.Dismissed) {
+		params.ReadAction = -1
+	}
+
+	if patch.Dismissed != nil && *patch.Dismissed {
+		params.DismissedAction = 1
+	} else if patch.Dismissed != nil && !*patch.Dismissed {
+		params.DismissedAction = -1
 	}
 
 	if patch.Viewed != nil && *patch.Viewed {
-		setClauses = append(setClauses, "first_viewed_at = COALESCE(first_viewed_at, ?)", "last_viewed_at = ?")
-		args = append(args, ts, ts)
+		params.MarkViewed = 1
 	}
 
 	if patch.Saved != nil {
 		if *patch.Saved {
-			setClauses = append(setClauses, "saved_at = COALESCE(saved_at, ?)")
-			args = append(args, ts)
+			params.SavedAction = 1
 		} else {
-			setClauses = append(setClauses, "saved_at = NULL")
+			params.SavedAction = -1
 		}
 	}
 
@@ -423,68 +448,66 @@ func (s *Store) UpdateStoryState(ctx context.Context, storyID int64, patch Story
 	if patch.Feedback != nil {
 		if *patch.Feedback == "" {
 			clearingFeedback = true
-			setClauses = append(setClauses, "feedback = NULL", "feedback_reason = NULL")
+			params.FeedbackAction = -1
+			params.FeedbackReasonAction = -1
 		} else {
-			setClauses = append(setClauses, "feedback = ?")
-			args = append(args, *patch.Feedback)
+			params.FeedbackAction = 1
+			params.FeedbackValue = sql.NullString{String: *patch.Feedback, Valid: true}
 		}
 	}
 
 	if patch.FeedbackReason != nil && !clearingFeedback {
 		if *patch.FeedbackReason == "" {
-			setClauses = append(setClauses, "feedback_reason = NULL")
+			params.FeedbackReasonAction = -1
 		} else {
-			setClauses = append(setClauses, "feedback_reason = ?")
-			args = append(args, *patch.FeedbackReason)
+			params.FeedbackReasonAction = 1
+			params.FeedbackReasonValue = sql.NullString{String: *patch.FeedbackReason, Valid: true}
 		}
 	}
 
-	if len(setClauses) > 0 {
-		args = append(args, storyID)
-		query := fmt.Sprintf("UPDATE stories SET %s WHERE id = ?", strings.Join(setClauses, ", "))
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+	if params.ReadAction != 0 ||
+		params.DismissedAction != 0 ||
+		params.MarkViewed != 0 ||
+		params.SavedAction != 0 ||
+		params.FeedbackAction != 0 ||
+		params.FeedbackReasonAction != 0 {
+		if err := qtx.UpdateStoryState(ctx, params); err != nil {
 			return nil, fmt.Errorf("update story state: %w", err)
 		}
 	}
 
 	if patch.Read != nil || patch.Dismissed != nil {
-		var totalStories, unhandledStories int
-		if err := tx.QueryRowContext(ctx, `
-			SELECT COUNT(*), COALESCE(SUM(CASE WHEN read_at IS NULL AND dismissed_at IS NULL THEN 1 ELSE 0 END), 0)
-			FROM stories
-			WHERE edition_id = ?
-		`, editionID).Scan(&totalStories, &unhandledStories); err != nil {
+		counts, err := qtx.CountActiveStoriesByEdition(ctx, editionID)
+		if err != nil {
 			return nil, fmt.Errorf("count edition stories for read sync: %w", err)
 		}
-		if totalStories > 0 && unhandledStories == 0 {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE editions SET read_at = COALESCE(read_at, ?) WHERE id = ?`, ts, editionID,
-			); err != nil {
+		if counts.TotalCount > 0 && counts.ActiveCount == 0 {
+			if err := qtx.SetEditionReadAt(ctx, sqlcgen.SetEditionReadAtParams{
+				ReadAt: sql.NullString{String: ts, Valid: true},
+				ID:     editionID,
+			}); err != nil {
 				return nil, fmt.Errorf("sync edition read_at set: %w", err)
 			}
-		} else if unhandledStories > 0 {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE editions SET read_at = NULL WHERE id = ?`, editionID,
-			); err != nil {
+		} else if counts.ActiveCount > 0 {
+			if err := qtx.ClearEditionReadAt(ctx, editionID); err != nil {
 				return nil, fmt.Errorf("sync edition read_at clear: %w", err)
 			}
 		}
 	}
 
-	row := tx.QueryRowContext(ctx, `
-		SELECT st.id, st.edition_id, e.date, st.domain, st.topic, st.importance, st.rank,
-		       st.title, st.hook, st.summary, st.why_it_matters,
-		       st.sources_json, st.tags_json,
-		       st.first_viewed_at, st.last_viewed_at, st.read_at, st.dismissed_at, st.saved_at,
-		       st.feedback, st.feedback_reason
-		FROM stories st
-		JOIN editions e ON e.id = st.edition_id
-		WHERE st.id = ?
-	`, storyID)
-
-	updated, err := scanStoryWithDate(row)
+	r, err := qtx.GetStoryByID(ctx, storyID)
 	if err != nil {
 		return nil, fmt.Errorf("reload updated story: %w", err)
+	}
+	updated, err := mapStoryFields(
+		r.ID, r.EditionID, r.EditionDate, r.Domain, r.Topic, r.Importance, r.Rank,
+		r.Title, r.Hook, r.Summary, r.WhyItMatters,
+		r.SourcesJson, r.TagsJson,
+		r.FirstViewedAt, r.LastViewedAt, r.ReadAt, r.DismissedAt, r.SavedAt,
+		r.Feedback, r.FeedbackReason,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("map updated story: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -493,31 +516,36 @@ func (s *Store) UpdateStoryState(ctx context.Context, storyID int64, patch Story
 	return &updated, nil
 }
 
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanStoryWithDate(sc rowScanner) (Story, error) {
-	var st Story
-	var sourcesJSON, tagsJSON string
-	var firstViewed, lastViewed, readAt, dismissedAt, savedAt, feedback, feedbackReason sql.NullString
-	if err := sc.Scan(
-		&st.ID, &st.EditionID, &st.EditionDate, &st.Domain, &st.Topic, &st.Importance, &st.Rank,
-		&st.Title, &st.Hook, &st.Summary, &st.WhyItMatters,
-		&sourcesJSON, &tagsJSON,
-		&firstViewed, &lastViewed, &readAt, &dismissedAt, &savedAt,
-		&feedback, &feedbackReason,
-	); err != nil {
-		return Story{}, err
+func mapStoryFields(
+	id, editionID int64,
+	editionDate, domain, topic, importance string,
+	rank int64,
+	title, hook, summary, whyItMatters string,
+	sourcesJSON, tagsJSON string,
+	firstViewed, lastViewed, readAt, dismissedAt, savedAt sql.NullString,
+	feedback, feedbackReason sql.NullString,
+) (Story, error) {
+	st := Story{
+		ID:            id,
+		EditionID:     editionID,
+		EditionDate:   editionDate,
+		Domain:        domain,
+		Topic:         topic,
+		Importance:    importance,
+		Rank:          int(rank),
+		Title:         title,
+		Hook:          hook,
+		Summary:       summary,
+		WhyItMatters:  whyItMatters,
+		FirstViewedAt: parseNullTime(firstViewed),
+		LastViewedAt:  parseNullTime(lastViewed),
+		ReadAt:        parseNullTime(readAt),
+		DismissedAt:   parseNullTime(dismissedAt),
+		SavedAt:       parseNullTime(savedAt),
 	}
 	if err := populateStoryJSONFields(&st, sourcesJSON, tagsJSON); err != nil {
 		return Story{}, err
 	}
-	st.FirstViewedAt = parseNullTime(firstViewed)
-	st.LastViewedAt = parseNullTime(lastViewed)
-	st.ReadAt = parseNullTime(readAt)
-	st.DismissedAt = parseNullTime(dismissedAt)
-	st.SavedAt = parseNullTime(savedAt)
 	if feedback.Valid {
 		v := feedback.String
 		st.Feedback = &v
@@ -543,4 +571,27 @@ func populateStoryJSONFields(st *Story, sourcesJSON, tagsJSON string) error {
 		st.Tags = make([]string, 0)
 	}
 	return nil
+}
+
+func boolToInt64(v bool) int64 {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func nullTrimmedString(s string) sql.NullString {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: trimmed, Valid: true}
+}
+
+func nullLowerTrimmedString(s string) sql.NullString {
+	trimmed := strings.ToLower(strings.TrimSpace(s))
+	if trimmed == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: trimmed, Valid: true}
 }

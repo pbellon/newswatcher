@@ -7,6 +7,7 @@ Go backend covering CLI orchestration (`cmd/newswatcher`), configuration (`inter
 - **Standard-library HTTP**: `internal/server` uses Go `net/http` `ServeMux` without external web frameworks. Keep handlers small, deterministic, and context-aware.
 - **Pure-Go SQLite WAL**: persistence uses `modernc.org/sqlite` (`CGO_ENABLED=0`) in WAL mode with foreign keys enabled.
 - **Embedded forward-only migrations**: SQL migrations live in `internal/db/migrations/` (`001_init.sql`, `002_story_dismissed.sql`, …) and run automatically on `db.Open`.
+- **Typed SQL via `sqlc`**: all application queries live in `internal/db/queries.sql`, validated against `internal/db/migrations/` by `sqlc.yaml` (`engine: sqlite`, pure `database/sql` codegen into `internal/db/sqlcgen/`). Do not write raw application SQL strings, dynamic SQL concatenation, or manual multi-column `rows.Scan` calls in `internal/db/*.go` (only SQLite `PRAGMA` setup and `schema_migrations` DDL bootstrap stay outside `sqlc`). After changing migrations or `queries.sql`, run `sqlc generate` and verify `sqlc diff --no-remote`.
 - **No exposed grounding table**: `editions`, `stories`, and `run_logs` are the persisted tables. Do not expose raw grounding URLs as a separate API resource (`GET /api/items` does not exist; `GET /api/stories/{id}` returns `{"story": Story}`). Keep `editions.raw_count` and `run_logs.items_fetched` as integer telemetry counts.
 
 ## Story Triage State Semantics
@@ -63,4 +64,4 @@ Canonical error codes:
 - Keep tests **colocated** (`<name>_test.go` next to `<name>.go`).
 - Use `github.com/stretchr/testify` (`require` for setup, preconditions, HTTP status/length guards, and nil checks; `assert` for value assertions). Always pass **`expected` first, `actual` second** (`assert.Equal(t, want, got)`).
 - Keep all Go tests **100% offline** using `httptest.NewServer`, temporary SQLite databases (`t.TempDir()`), and mock providers so `nix build` executes them hermetically inside the sandbox.
-- Verification: `go vet ./...` and `go test -race -count=1 ./...`.
+- Verification: `sqlc diff --no-remote`, `go vet ./...`, and `go test -race -count=1 ./...`.

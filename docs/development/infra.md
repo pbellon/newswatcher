@@ -9,9 +9,9 @@ Reproducible packaging (`flake.nix`) and hardened NixOS service module (`nix/mod
   - Runs offline quality gates in `checkPhase` (`npm run typecheck`, `oxlint`, `oxfmt --check`, `npm test`) using native `nixpkgs` `oxlint` and `oxfmt` binaries.
   - Installs Vite's `dist/` output directly to `$out`.
 - **`packages.<sys>.newswatcher` / `default`** (`pkgs.buildGoModule`):
-  - Uses a `lib.fileset` filtered Go source (`go.mod`, `go.sum`, `cmd/`, `internal/`, `config/`, `web/embed_*.go`) with `CGO_ENABLED = 0` and `tags = [ "embedweb" ]`.
+  - Uses a `lib.fileset` filtered Go source (`go.mod`, `go.sum`, `sqlc.yaml`, `cmd/`, `internal/`, `config/`, `web/embed_*.go`) with `CGO_ENABLED = 0` and `tags = [ "embedweb" ]`.
   - Copies `${web}` into `web/dist` during `preBuild` so `//go:embed all:dist` bundles the freshly checked frontend.
-  - Overrides `checkPhase` to run `go test -tags=embedweb ./...` across all Go packages (default `buildGoModule` tests only `subPackages`).
+  - Overrides `checkPhase` to run `sqlc diff --no-remote` (mechanical drift check verifying `internal/db/sqlcgen/` matches `sqlc.yaml`, `queries.sql`, and `migrations/`) followed by `go test -tags=embedweb ./...` across all Go packages (default `buildGoModule` tests only `subPackages`).
   - Installs default `config/config.jsonc` and `config/profile.md` into `$out/share/newswatcher/`.
 - **Never create `result` symlinks**: always build with `nix build --no-link --no-write-lock-file .#default`.
 
@@ -38,7 +38,7 @@ Reproducible packaging (`flake.nix`) and hardened NixOS service module (`nix/mod
 
 ## Per-Deployment Config & Locale Overrides
 
-This public repository ships English (`"language": "en"`) and `"UTC"` defaults in `config/config.jsonc` and `config/profile.md`. Deployments that want another supported UI/briefing language (such as `"fr"`), timezone, topic list, or personal editorial profile override `services.newswatcher.configFile` and `services.newswatcher.profileFile` in their own NixOS configuration without forking this repository:
+This public repository ships English (`"language": "en"`) and `"UTC"` defaults in `config/config.jsonc` and `config/profile.md`. Deployments that want another supported UI/briefing language (such as `"fr"`), timezone, topic list, or personal editorial profile override `services.newswatcher.configFile` and `services.newswatcher.profileFile` (bare Nix path literals preserve store-path context automatically) in their own NixOS configuration without forking this repository:
 
 ```nix
 services.newswatcher = {
