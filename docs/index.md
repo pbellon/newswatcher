@@ -2,9 +2,10 @@
 
 Single catalog of durable engineering documentation in `newswatcher`. Before adding or editing docs, apply [.agents/skills/maintain-knowledge/SKILL.md](../.agents/skills/maintain-knowledge/SKILL.md).
 
-## Architecture
+## Architecture & Planning
 
 - [Architecture Overview](architecture.md) — End-to-end data flow, storage model, API boundaries, embedded SPA delivery, and NixOS secret isolation.
+- [Roadmap & Deferred Scope](roadmap.md) — Planned next capabilities with adoption triggers, optional extensions, and explicit non-goals.
 
 ## Development Guides
 
