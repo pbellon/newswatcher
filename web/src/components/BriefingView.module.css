@@ -38,7 +38,7 @@
   margin-top: var(--space-3);
 }
 
-/* En-tête */
+/* Header */
 .dotSep {
   width: 3px;
   height: 3px;
@@ -112,7 +112,7 @@
   border-color: var(--text-faint);
 }
 
-/* Bandeau d'avertissement */
+/* Warning notice */
 .notice {
   display: flex;
   align-items: center;
@@ -131,7 +131,7 @@
   flex-shrink: 0;
 }
 
-/* Progression de lecture */
+/* Reading progress bar */
 .progress {
   position: relative;
   height: 2px;
@@ -147,7 +147,7 @@
   transition: width var(--duration-slow) var(--ease-out);
 }
 
-/* Filtres */
+/* Sticky topic filters */
 .filterBar {
   position: sticky;
   top: var(--header-height);
@@ -204,42 +204,7 @@
   font-family: var(--font-sans);
 }
 
-@media (max-width: 720px) {
-  .toolbar {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .dateNav {
-    flex: 1;
-  }
-
-  .selectWrap {
-    flex: 1;
-  }
-
-  .select {
-    width: 100%;
-    max-width: none;
-  }
-
-  .progress {
-    margin-top: calc(-1 * var(--space-6) - 1px);
-    margin-bottom: var(--space-6);
-  }
-
-  .column {
-    gap: var(--space-8);
-  }
-}
-
-@media (max-width: 420px) {
-  .toolbar > :last-child {
-    width: 100%;
-  }
-}
-
-/* Édition terminée */
+/* All caught up state */
 .done {
   display: flex;
   flex-direction: column;
@@ -248,9 +213,7 @@
   gap: var(--space-3);
   padding: var(--space-12) var(--space-6) var(--space-10);
   border-radius: var(--radius-lg);
-  background:
-    radial-gradient(120% 80% at 50% 0%, var(--success-soft), transparent 70%),
-    var(--surface);
+  background: radial-gradient(120% 80% at 50% 0%, var(--success-soft), transparent 70%), var(--surface);
   border: var(--hairline);
   animation: settle var(--duration-slow) var(--ease-out);
 }
@@ -285,5 +248,40 @@
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+@media (max-width: 720px) {
+  .toolbar {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .dateNav {
+    flex: 1;
+  }
+
+  .selectWrap {
+    flex: 1;
+  }
+
+  .select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .progress {
+    margin-top: calc(-1 * var(--space-6) - 1px);
+    margin-bottom: var(--space-6);
+  }
+
+  .column {
+    gap: var(--space-8);
+  }
+}
+
+@media (max-width: 420px) {
+  .toolbar > :last-child {
+    width: 100%;
   }
 }

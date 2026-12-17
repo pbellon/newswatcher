@@ -35,17 +35,17 @@ func testConfig() *config.Config {
 		},
 		Domains: map[string]config.DomainConfig{
 			"tech": {
-				Name:     "Veille Tech",
+				Name:     "Tech Briefing",
 				Language: "fr",
 				Topics: []config.TopicConfig{
-					{ID: "ia", Name: "Intelligence artificielle", Description: "IA"},
-					{ID: "dev", Name: "Développement informatique", Description: "Dev"},
-					{ID: "secu", Name: "Sécurité informatique", Description: "Sécu"},
+					{ID: "ia", Name: "Artificial Intelligence", Description: "AI"},
+					{ID: "dev", Name: "Software Development", Description: "Dev"},
+					{ID: "secu", Name: "Security", Description: "Security"},
 				},
 			},
 			"alpha": {
 				Name:     "Alpha Watch",
-				Language: "", // verify fallback to "fr"
+				Language: "", // verify fallback to "en"
 				Topics: []config.TopicConfig{
 					{ID: "core", Name: "Core", Description: "Core news"},
 				},
@@ -93,6 +93,19 @@ func assertJSONContentType(t *testing.T, rec *httptest.ResponseRecorder) {
 	assert.Equal(t, "application/json; charset=utf-8", rec.Header().Get("Content-Type"), "body=%s", rec.Body.String())
 }
 
+func assertAPIError(t *testing.T, rec *httptest.ResponseRecorder, expectedStatus int, expectedCode string) {
+	t.Helper()
+	assert.Equal(t, expectedStatus, rec.Code, "body=%s", rec.Body.String())
+	assertJSONContentType(t, rec)
+	var payload struct {
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload), "body=%s", rec.Body.String())
+	assert.Equal(t, expectedCode, payload.Code, "body=%s", rec.Body.String())
+	assert.NotEmpty(t, payload.Error, "body=%s", rec.Body.String())
+}
+
 func seedTestData(t *testing.T, store *db.Store) (ed1ID, ed2ID int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -106,29 +119,17 @@ func seedTestData(t *testing.T, store *db.Store) (ed1ID, ed2ID int64) {
 		GeneratedAt: t1,
 		Status:      "ok",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []db.RawItem{
-			{
-				Topic:        "dev",
-				SourceKind:   "grounding",
-				SourceName:   "go.dev",
-				URL:          "https://go.dev/blog/1.27",
-				CanonicalURL: "https://go.dev/blog/1.27",
-				Title:        "Go 1.27 release notes",
-				Excerpt:      "Standard library improvements",
-				FetchedAt:    t1,
-			},
-		},
+		RawCount:    1,
 		Stories: []db.StoryInput{
 			{
 				Topic:        "dev",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Go 1.27 est sorti",
-				Hook:         "Améliorations stdlib.",
-				Summary:      "Résumé Go 1.27.",
-				WhyItMatters: "Plus rapide.",
+				Title:        "Go 1.27 released",
+				Hook:         "Standard library improvements.",
+				Summary:      "Go 1.27 summary.",
+				WhyItMatters: "Faster builds.",
 				Sources:      []db.Source{{Title: "Go Blog", URL: "https://go.dev/blog/1.27", Domain: "go.dev"}},
-				RawURLs:      []string{"https://go.dev/blog/1.27"},
 				Tags:         []string{"go"},
 			},
 		},
@@ -141,63 +142,39 @@ func seedTestData(t *testing.T, store *db.Store) (ed1ID, ed2ID int64) {
 		GeneratedAt: t2,
 		Status:      "ok",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []db.RawItem{
-			{
-				Topic:        "ia",
-				SourceKind:   "grounding",
-				SourceName:   "blog.google",
-				URL:          "https://blog.google/gemini",
-				CanonicalURL: "https://blog.google/gemini",
-				Title:        "Gemini 4 announcement",
-				Excerpt:      "Structured outputs with search grounding",
-				FetchedAt:    t2,
-			},
-			{
-				Topic:        "secu",
-				SourceKind:   "grounding",
-				SourceName:   "cert.ssi.gouv.fr",
-				URL:          "https://cert.ssi.gouv.fr/cve-2026",
-				CanonicalURL: "https://cert.ssi.gouv.fr/cve-2026",
-				Title:        "Alerte CVE-2026-0001",
-				Excerpt:      "Patch critique",
-				FetchedAt:    t2.Add(time.Minute),
-			},
-		},
+		RawCount:    2,
 		Stories: []db.StoryInput{
 			{
 				Topic:        "ia",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Gemini 4 arrive",
-				Hook:         "Grounding + JSON strict.",
-				Summary:      "Synthèse Gemini 4.",
-				WhyItMatters: "Veille fiable.",
+				Title:        "Gemini 4 launches",
+				Hook:         "Grounding + strict JSON.",
+				Summary:      "Gemini 4 summary.",
+				WhyItMatters: "Reliable briefing runs.",
 				Sources:      []db.Source{{Title: "Google Blog", URL: "https://blog.google/gemini", Domain: "blog.google"}},
-				RawURLs:      []string{"https://blog.google/gemini"},
 				Tags:         []string{"gemini", "ai"},
 			},
 			{
 				Topic:        "secu",
 				Importance:   "top",
 				Rank:         2,
-				Title:        "CVE critique sans source",
-				Hook:         "Alerte importante.",
-				Summary:      "Détails de l'alerte.",
-				WhyItMatters: "Action immédiate.",
+				Title:        "Critical CVE without sources",
+				Hook:         "Important alert.",
+				Summary:      "Advisory details.",
+				WhyItMatters: "Immediate action.",
 				Sources:      nil,
-				RawURLs:      []string{"https://cert.ssi.gouv.fr/cve-2026"},
 				Tags:         nil,
 			},
 			{
 				Topic:        "dev",
 				Importance:   "brief",
 				Rank:         3,
-				Title:        "Note en bref",
-				Hook:         "Petite news dev.",
-				Summary:      "Résumé court.",
-				WhyItMatters: "Bon à savoir.",
+				Title:        "Brief dev note",
+				Hook:         "Short developer update.",
+				Summary:      "Short summary.",
+				WhyItMatters: "Good to know.",
 				Sources:      []db.Source{},
-				RawURLs:      []string{},
 				Tags:         []string{},
 			},
 		},
@@ -231,18 +208,19 @@ func TestMetaAndEmptyDBEndpoints(t *testing.T) {
 	var meta metaResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &meta))
 	assert.Equal(t, "tech", meta.DefaultDomain)
+	assert.Equal(t, "Europe/Paris", meta.Timezone)
 	require.Len(t, meta.Domains, 2)
 	assert.Equal(t, "alpha", meta.Domains[0].ID)
-	assert.Equal(t, "fr", meta.Domains[0].Language)
+	assert.Equal(t, "en", meta.Domains[0].Language, "empty domain language must default to en")
 	assert.Equal(t, "tech", meta.Domains[1].ID)
+	assert.Equal(t, "fr", meta.Domains[1].Language)
 	require.Len(t, meta.Domains[1].Topics, 3)
 	assert.Equal(t, "ia", meta.Domains[1].Topics[0].ID)
 	assert.Equal(t, "secu", meta.Domains[1].Topics[2].ID)
 
-	// Wrong method -> JSON 405.
+	// Wrong method -> JSON 405 with method_not_allowed code.
 	rec = doReq(t, srv.Handler(), http.MethodPost, "/api/meta", "")
-	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
-	assertJSONContentType(t, rec)
+	assertAPIError(t, rec, http.StatusMethodNotAllowed, "method_not_allowed")
 	assert.Contains(t, rec.Header().Get("Allow"), "GET")
 
 	// 2. GET /api/status on empty DB -> HTTP 200 with exact empty shape.
@@ -264,28 +242,27 @@ func TestMetaAndEmptyDBEndpoints(t *testing.T) {
 	require.True(t, ok, "expected JSON array for top_stories, got %#v", rawStatus["top_stories"])
 	assert.Empty(t, ts)
 
-	// Unknown domain -> 400.
-	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/status?domain=unknown", "")
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-	assertJSONContentType(t, rec)
+	// Unknown domain -> 400 invalid_domain.
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/status?domain=unknown", ""), http.StatusBadRequest, "invalid_domain")
 
 	// 3. GET /api/editions on empty DB -> []
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/editions", "")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"editions":[]`)
 
-	// 4. GET /api/editions/latest on empty DB -> 404 JSON
-	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/editions/latest", "")
-	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assertJSONContentType(t, rec)
+	// 4. GET /api/editions/latest on empty DB -> 404 edition_not_found
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/latest", ""), http.StatusNotFound, "edition_not_found")
 
-	// 5. GET /api/runs on empty DB -> []
+	// 5. GET /api/items removed -> 404 not_found
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/items", ""), http.StatusNotFound, "not_found")
+
+	// 6. GET /api/runs on empty DB -> []
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/runs", "")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"runs":[]`)
 }
 
-func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
+func TestEditionsStatusStoriesAndRuns(t *testing.T) {
 	baseNow := time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)
 	srv, store, curNow := newTestServer(t, nil, baseNow)
 	_, ed2ID := seedTestData(t, store)
@@ -302,9 +279,9 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	assert.Equal(t, 3, stResp.UnreadCount)
 	assert.False(t, stResp.IsRead)
 	require.Len(t, stResp.TopStories, 2)
-	assert.Equal(t, "Intelligence artificielle", stResp.TopStories[0].Category)
+	assert.Equal(t, "Artificial Intelligence", stResp.TopStories[0].Category)
 	assert.Equal(t, "https://blog.google/gemini", stResp.TopStories[0].PrimaryURL)
-	assert.Equal(t, "Sécurité informatique", stResp.TopStories[1].Category)
+	assert.Equal(t, "Security", stResp.TopStories[1].Category)
 	assert.Empty(t, stResp.TopStories[1].PrimaryURL)
 
 	// GET /api/editions
@@ -317,11 +294,10 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	assert.Equal(t, "2026-12-16", edList.Editions[0].Date)
 	assert.Equal(t, "2026-12-15", edList.Editions[1].Date)
 
-	// Invalid limit -> 400
-	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/editions?limit=0", "")
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	// Invalid limit -> 400 invalid_query
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/editions?limit=0", ""), http.StatusBadRequest, "invalid_query")
 
-	// GET /api/editions/latest & verify Story JSON fields are present with non-null slices.
+	// GET /api/editions/latest & verify Story JSON fields are present with non-null slices and no raw_item_ids.
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/editions/latest", "")
 	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
 
@@ -339,21 +315,22 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 
 	requiredKeys := []string{
 		"id", "edition_id", "edition_date", "domain", "topic", "importance", "rank",
-		"title", "hook", "summary", "why_it_matters", "sources", "raw_item_ids", "tags",
+		"title", "hook", "summary", "why_it_matters", "sources", "tags",
 		"first_viewed_at", "last_viewed_at", "read_at", "dismissed_at", "saved_at", "feedback", "feedback_reason",
 	}
 	for _, key := range requiredKeys {
 		assert.Contains(t, rawLatest.Stories[2], key)
 	}
-	for _, sliceKey := range []string{"sources", "raw_item_ids", "tags"} {
+	assert.NotContains(t, rawLatest.Stories[2], "raw_item_ids")
+	for _, sliceKey := range []string{"sources", "tags"} {
 		_, ok := rawLatest.Stories[2][sliceKey].([]any)
 		assert.True(t, ok, "expected %q to be JSON array [], got %#v", sliceKey, rawLatest.Stories[2][sliceKey])
 	}
 
-	// GET /api/editions/{date} invalid date -> 400, missing date -> 404, valid date -> 200.
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/not-a-date", "").Code)
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/2026-02-30", "").Code)
-	assert.Equal(t, http.StatusNotFound, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/2026-12-01", "").Code)
+	// GET /api/editions/{date} invalid date -> 400 invalid_date, missing date -> 404 edition_not_found, valid -> 200.
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/not-a-date", ""), http.StatusBadRequest, "invalid_date")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/2026-02-30", ""), http.StatusBadRequest, "invalid_date")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/editions/2026-12-01", ""), http.StatusNotFound, "edition_not_found")
 
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/editions/2026-12-15", "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -363,32 +340,40 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	require.NotNil(t, ed1Detail.NextDate)
 	assert.Equal(t, "2026-12-16", *ed1Detail.NextDate)
 
-	// GET /api/stories/{id}
+	// GET /api/stories/{id} returns {"story": ...} only (no raw_items).
 	storyID := int64(rawLatest.Stories[0]["id"].(float64))
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/stories/"+itoa(storyID), "")
 	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+
+	var rawStoryDetail map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &rawStoryDetail))
+	assert.Contains(t, rawStoryDetail, "story")
+	assert.NotContains(t, rawStoryDetail, "raw_items")
 
 	var sd storyDetailResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &sd))
 	require.NotNil(t, sd.Story)
 	assert.Equal(t, "2026-12-16", sd.Story.EditionDate)
-	require.Len(t, sd.RawItems, 1)
-	assert.Equal(t, "blog.google", sd.RawItems[0].SourceName)
+	require.Len(t, sd.Story.Sources, 1)
+	assert.Equal(t, "blog.google", sd.Story.Sources[0].Domain)
 
-	assert.Equal(t, http.StatusNotFound, doReq(t, srv.Handler(), http.MethodGet, "/api/stories/9999", "").Code)
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/stories/abc", "").Code)
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/stories/9999", ""), http.StatusNotFound, "story_not_found")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/stories/abc", ""), http.StatusBadRequest, "invalid_id")
 
 	// PATCH /api/stories/{id}/state validation & edition read_at synchronization.
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(storyID)+"/state", `{"feedback":"invalid"}`).Code)
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/abc/state", `{"read":true}`), http.StatusBadRequest, "invalid_id")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(storyID)+"/state", `{"feedback":"invalid"}`), http.StatusBadRequest, "invalid_patch")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(storyID)+"/state", ""), http.StatusBadRequest, "invalid_patch")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(storyID)+"/state", `{not-json`), http.StatusBadRequest, "invalid_json")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/9999/state", `{"read":true}`), http.StatusNotFound, "story_not_found")
 	assert.Equal(t, http.StatusOK, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(storyID)+"/state", `{}`).Code)
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(storyID)+"/state", "").Code)
 
 	// Mark all 3 stories of edition 2 read via PATCH -> edition 2 read_at becomes set and /api/status is_read=true.
 	for i, stMap := range rawLatest.Stories {
 		id := int64(stMap["id"].(float64))
 		body := `{"read":true,"viewed":true}`
 		if i == 0 {
-			body = `{"read":true,"viewed":true,"saved":true,"feedback":"up","feedback_reason":"Pertinent"}`
+			body = `{"read":true,"viewed":true,"saved":true,"feedback":"up","feedback_reason":"Relevant"}`
 		}
 		*curNow = baseNow.Add(time.Duration(i+1) * time.Minute)
 		rec = doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(id)+"/state", body)
@@ -422,6 +407,9 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	assert.Nil(t, patched.Story.FeedbackReason)
 
 	// POST /api/editions/{id}/read with {"read":false}, then empty body (defaults to true).
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPost, "/api/editions/abc/read", ""), http.StatusBadRequest, "invalid_id")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPost, "/api/editions/"+itoa(ed2ID)+"/read", `{bad`), http.StatusBadRequest, "invalid_json")
+
 	rec = doReq(t, srv.Handler(), http.MethodPost, "/api/editions/"+itoa(ed2ID)+"/read", `{"read":false}`)
 	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
 
@@ -436,7 +424,7 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	assert.NotNil(t, readRes.ReadAt)
 	assert.Zero(t, readRes.UnreadCount)
 
-	assert.Equal(t, http.StatusNotFound, doReq(t, srv.Handler(), http.MethodPost, "/api/editions/9999/read", "").Code)
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodPost, "/api/editions/9999/read", ""), http.StatusNotFound, "edition_not_found")
 
 	// GET /api/stories filters.
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/stories?saved=true&topic=ia&q=gemini", "")
@@ -448,10 +436,10 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	require.Len(t, stList.Stories, 1)
 	assert.Equal(t, storyID, stList.Stories[0].ID)
 
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?saved=invalid", "").Code)
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?importance=urgent", "").Code)
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?from=2026-99-99", "").Code)
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?to=not-a-date", "").Code)
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?saved=invalid", ""), http.StatusBadRequest, "invalid_query")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?importance=urgent", ""), http.StatusBadRequest, "invalid_query")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?from=2026-99-99", ""), http.StatusBadRequest, "invalid_date")
+	assertAPIError(t, doReq(t, srv.Handler(), http.MethodGet, "/api/stories?to=not-a-date", ""), http.StatusBadRequest, "invalid_date")
 
 	// GET /api/stories with importance, from/to date range, and sources_json substring search.
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/stories?importance=top&from=2026-12-15&to=2026-12-15&q=GO.DEV", "")
@@ -460,22 +448,7 @@ func TestEditionsStatusStoriesItemsAndRuns(t *testing.T) {
 	assert.Equal(t, 1, stList.Total)
 	require.Len(t, stList.Stories, 1)
 	assert.Equal(t, "2026-12-15", stList.Stories[0].EditionDate)
-	assert.Equal(t, "Go 1.27 est sorti", stList.Stories[0].Title)
-
-	// GET /api/items filters & available_sources.
-	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/items?from=2026-12-16&to=2026-12-16&topic=ia", "")
-	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
-
-	var itemList itemsListResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &itemList))
-	assert.Equal(t, 1, itemList.Total)
-	require.Len(t, itemList.Items, 1)
-	assert.Equal(t, "blog.google", itemList.Items[0].SourceName)
-	require.Len(t, itemList.AvailableSources, 3)
-	assert.Equal(t, "blog.google", itemList.AvailableSources[0])
-	assert.Equal(t, "go.dev", itemList.AvailableSources[2])
-
-	assert.Equal(t, http.StatusBadRequest, doReq(t, srv.Handler(), http.MethodGet, "/api/items?from=bad", "").Code)
+	assert.Equal(t, "Go 1.27 released", stList.Stories[0].Title)
 
 	// GET /api/runs
 	rec = doReq(t, srv.Handler(), http.MethodGet, "/api/runs", "")
@@ -496,9 +469,7 @@ func TestSPAServingAndAPINotFoundIsolation(t *testing.T) {
 	rec := doReq(t, srvNoStatic.Handler(), http.MethodGet, "/", "")
 	assert.Equal(t, http.StatusOK, rec.Code)
 
-	rec = doReq(t, srvNoStatic.Handler(), http.MethodGet, "/api/does-not-exist", "")
-	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assertJSONContentType(t, rec)
+	assertAPIError(t, doReq(t, srvNoStatic.Handler(), http.MethodGet, "/api/does-not-exist", ""), http.StatusNotFound, "not_found")
 
 	// Case 2: StaticFS attached.
 	memFS := fstest.MapFS{
@@ -533,11 +504,10 @@ func TestSPAServingAndAPINotFoundIsolation(t *testing.T) {
 		assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"), "route=%s", route)
 	}
 
-	// Unmatched /api and /api/* MUST return JSON 404, NEVER SPA HTML.
-	for _, apiPath := range []string{"/api", "/api/", "/api/unknown", "/api/editions/2026-12-16/unknown"} {
+	// Unmatched /api and /api/* MUST return JSON 404 with code not_found, NEVER SPA HTML.
+	for _, apiPath := range []string{"/api", "/api/", "/api/items", "/api/unknown", "/api/editions/2026-12-16/unknown"} {
 		rec = doReq(t, srv.Handler(), http.MethodGet, apiPath, "")
-		assert.Equal(t, http.StatusNotFound, rec.Code, "path=%s", apiPath)
-		assertJSONContentType(t, rec)
+		assertAPIError(t, rec, http.StatusNotFound, "not_found")
 		assert.NotContains(t, rec.Body.String(), "SPA", "path=%s", apiPath)
 	}
 }
@@ -599,10 +569,9 @@ func TestDismissedTransitionsEditionReadAndViewedFilter(t *testing.T) {
 	require.Len(t, detail.Stories, 3)
 	s0, s1, s2 := detail.Stories[0].ID, detail.Stories[1].ID, detail.Stories[2].ID
 
-	// Reject read:true + dismissed:true with HTTP 400.
+	// Reject read:true + dismissed:true with HTTP 400 invalid_patch.
 	rec = doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(s0)+"/state", `{"read":true,"dismissed":true}`)
-	assert.Equal(t, http.StatusBadRequest, rec.Code, "body=%s", rec.Body.String())
-	assertJSONContentType(t, rec)
+	assertAPIError(t, rec, http.StatusBadRequest, "invalid_patch")
 
 	// View & read s0, then dismiss s0 -> dismissed_at set, read_at cleared.
 	rec = doReq(t, srv.Handler(), http.MethodPatch, "/api/stories/"+itoa(s0)+"/state", `{"viewed":true,"read":true}`)

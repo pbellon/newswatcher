@@ -1,33 +1,53 @@
 import { useId, useState } from "react";
-import { api, errorMessage } from "../api/client";
-import type { RawItem, Story, StoryStatePatch } from "../api/types";
-import { formatDayTime, formatMediumDate, hostname } from "../lib/format";
-import { sourceTitleOrFallback } from "../lib/titles";
+import { useTranslation } from "react-i18next";
+import type { Story, StoryStatePatch } from "../api/types";
+import { formatDayTime, formatMediumDate } from "../lib/format";
 import { Button } from "./Button";
 import { CopyMarkdownButton } from "./CopyMarkdownButton";
-import { IconBookmark, IconCheck, IconChevronDown, IconExternal, IconEyeOff, IconUndo } from "./Icons";
+import { IconBookmark, IconCheck, IconChevronDown, IconEyeOff, IconUndo } from "./Icons";
 import { SourceChips, SourceDomains } from "./SourceList";
 import { TopicPill } from "./TopicPill";
 import styles from "./StoryCard.module.css";
 
 /**
- * top / standard / brief : flux actif du briefing · handled : « Déjà lu ou ignoré »
- * memory : /memory · search : archives /explore.
+ * - `top` / `standard` / `brief`: active briefing flow
+ * - `handled`: "Read or dismissed" section
+ * - `memory`: `/memory`
+ * - `search`: `/explore` archive
  */
 export type StoryVariant = "top" | "standard" | "brief" | "memory" | "handled" | "search";
 
-export type StoryPatchFn = (story: Story, patch: StoryStatePatch, options?: { silent?: boolean }) => Promise<boolean>;
+export type StoryPatchFn = (
+  story: Story,
+  patch: StoryStatePatch,
+  options?: { silent?: boolean },
+) => void | Promise<unknown>;
 
-interface StoryCardProps {
+export interface StoryCardProps {
   story: Story;
   variant?: StoryVariant;
   onPatch: StoryPatchFn;
-  /** Rang affiché pour L'essentiel (1, 2, 3). */
+  topicLabel?: string;
+  locale?: string;
+  timeZone?: string;
+  /** Display rank for top stories (1, 2, 3). */
   rank?: number;
   defaultOpen?: boolean;
+  onCopyError?: () => void;
 }
 
-export function StoryCard({ story, variant = "standard", onPatch, rank, defaultOpen = false }: StoryCardProps) {
+export function StoryCard({
+  story,
+  variant = "standard",
+  onPatch,
+  topicLabel,
+  locale = "en-US",
+  timeZone = "UTC",
+  rank,
+  defaultOpen = false,
+  onCopyError,
+}: StoryCardProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const bodyId = useId();
   const titleId = useId();
@@ -39,7 +59,7 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
 
   const toggle = () => {
     if (!open) {
-      // Chaque dépliage alimente « Déjà consultés » (/memory).
+      // Expanding records the story in "Viewed" (/memory).
       void onPatch(story, { viewed: true }, { silent: true });
     }
     setOpen(!open);
@@ -73,19 +93,19 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
         aria-controls={bodyId}
         onClick={toggle}
       >
-        {open ? "Replier" : "Lire la suite"}
+        {open ? t("story.collapse") : t("story.readMore")}
       </Button>
       <span className={styles.spacer} />
       {variant === "handled" ? (
         <Button
           variant="toggle"
           size="sm"
-          compactLabel={!isCompact}
+          compactLabel={false}
           icon={<IconUndo size={14} />}
           onClick={restore}
-          title="Remettre ce sujet dans le briefing (non lu)"
+          title={t("story.restoreTitle")}
         >
-          Restaurer
+          {t("story.restore")}
         </Button>
       ) : (
         <Button
@@ -96,9 +116,9 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
           compactLabel={!isCompact}
           icon={<IconCheck size={14} />}
           onClick={() => onPatch(story, { read: !isRead })}
-          title={isRead ? "Marquer comme non lu" : "Marquer comme lu"}
+          title={isRead ? t("story.markUnreadTitle") : t("story.markReadTitle")}
         >
-          Lu
+          {t("story.markRead")}
         </Button>
       )}
       {isTriage ? (
@@ -109,9 +129,9 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
           compactLabel={!isCompact}
           icon={<IconEyeOff size={14} />}
           onClick={() => onPatch(story, { dismissed: !isDismissed })}
-          title={isDismissed ? "Ne plus ignorer" : "Ignorer ce sujet (sans le marquer lu)"}
+          title={isDismissed ? t("story.undismissTitle") : t("story.dismissTitle")}
         >
-          Ignorer
+          {t("story.dismiss")}
         </Button>
       ) : null}
       <Button
@@ -122,11 +142,13 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
         compactLabel={!isCompact}
         icon={<IconBookmark size={14} filled={isSaved} />}
         onClick={() => onPatch(story, { saved: !isSaved })}
-        title={isSaved ? "Retirer de « À creuser »" : "Garder pour plus tard (« À creuser »)"}
+        title={isSaved ? t("story.unsaveTitle") : t("story.saveTitle")}
       >
-        À creuser
+        {t("story.save")}
       </Button>
-      {open || variant === "memory" ? <CopyMarkdownButton story={story} compact /> : null}
+      {open || variant === "memory" ? (
+        <CopyMarkdownButton story={story} topicLabel={topicLabel} locale={locale} compact onCopyError={onCopyError} />
+      ) : null}
     </div>
   );
 
@@ -140,33 +162,41 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
 
       <div className={styles.main}>
         <div className={styles.meta}>
-          <TopicPill topic={story.topic} size={isCompact ? "sm" : "md"} />
+          <TopicPill topic={story.topic} topicName={topicLabel} size={isCompact ? "sm" : "md"} />
           {variant === "handled" ? (
             <span className={`${styles.statusTag} ${isDismissed ? styles.statusDismissed : ""}`}>
-              {isDismissed ? "Ignoré" : "Lu"}
+              {isDismissed ? t("story.statusDismissed") : t("story.statusRead")}
             </span>
           ) : null}
           {variant === "memory" && story.edition_date ? (
-            <span className={styles.date}>{formatMediumDate(story.edition_date)}</span>
+            <span className={styles.date}>{formatMediumDate(story.edition_date, locale)}</span>
           ) : null}
           {variant === "search" && story.importance === "top" ? (
-            <span className={styles.essentialBadge} title="Faisait partie de L'essentiel de son édition">
-              L'essentiel
+            <span className={styles.essentialBadge} title={t("story.essentialTitle")}>
+              {t("story.essentialBadge")}
             </span>
           ) : null}
           <SourceDomains sources={story.sources} max={isCompact ? 1 : 2} />
           {isSaved ? (
-            <span className={styles.flag} title="Dans « À creuser »">
+            <span className={styles.flag} title={t("story.savedBadge")}>
               <IconBookmark size={12} filled />
-              <span className="visually-hidden">À creuser</span>
+              <span className="visually-hidden">{t("story.savedBadge")}</span>
             </span>
           ) : null}
-          {variant !== "handled" && isRead ? <span className={styles.readFlag}>Lu</span> : null}
-          {variant !== "handled" && isDismissed ? <span className={styles.readFlag}>Ignoré</span> : null}
+          {variant !== "handled" && isRead ? <span className={styles.readFlag}>{t("story.statusRead")}</span> : null}
+          {variant !== "handled" && isDismissed ? (
+            <span className={styles.readFlag}>{t("story.statusDismissed")}</span>
+          ) : null}
         </div>
 
         <h3 className={styles.title} id={titleId}>
-          <button type="button" className={styles.titleButton} onClick={toggle} aria-expanded={open} aria-controls={bodyId}>
+          <button
+            type="button"
+            className={styles.titleButton}
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls={bodyId}
+          >
             {story.title}
           </button>
         </h3>
@@ -188,30 +218,28 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
               ) : null}
 
               {story.why_it_matters ? (
-                <aside className={styles.callout} aria-label="Pourquoi ça compte">
-                  <span className={styles.calloutLabel}>Pourquoi ça compte</span>
+                <aside className={styles.callout} aria-label={t("story.whyItMatters")}>
+                  <span className={styles.calloutLabel}>{t("story.whyItMatters")}</span>
                   <p>{story.why_it_matters}</p>
                 </aside>
               ) : null}
 
               {story.tags && story.tags.length > 0 ? (
-                <ul className={styles.tags} aria-label="Tags">
-                  {story.tags.map((t) => (
-                    <li key={t} className={styles.tag}>
-                      #{t}
+                <ul className={styles.tags} aria-label={t("story.tags")}>
+                  {story.tags.map((tag) => (
+                    <li key={tag} className={styles.tag}>
+                      #{tag}
                     </li>
                   ))}
                 </ul>
               ) : null}
 
-              <SourceChips sources={story.sources} />
-
-              {open && story.raw_item_ids && story.raw_item_ids.length > 0 ? (
-                <RawItemsDisclosure storyId={story.id} count={story.raw_item_ids.length} />
-              ) : null}
+              <SourceChips sources={story.sources} locale={locale} />
 
               {story.last_viewed_at ? (
-                <p className={styles.viewedAt}>Consulté pour la dernière fois le {formatDayTime(story.last_viewed_at)}</p>
+                <p className={styles.viewedAt}>
+                  {t("story.lastViewed", { when: formatDayTime(story.last_viewed_at, locale, timeZone) })}
+                </p>
               ) : null}
             </div>
           </div>
@@ -220,62 +248,5 @@ export function StoryCard({ story, variant = "standard", onPatch, rank, defaultO
         {actions}
       </div>
     </article>
-  );
-}
-
-/** Sources brutes collectées pour ce sujet (chargées à la demande). */
-function RawItemsDisclosure({ storyId, count }: { storyId: number; count: number }) {
-  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
-  const [items, setItems] = useState<RawItem[]>([]);
-  const [error, setError] = useState<string>("");
-
-  const load = async () => {
-    if (state === "done") {
-      setState("idle");
-      return;
-    }
-    setState("loading");
-    try {
-      const res = await api.story(storyId);
-      setItems(res.raw_items ?? []);
-      setState("done");
-    } catch (err) {
-      setError(errorMessage(err));
-      setState("error");
-    }
-  };
-
-  return (
-    <div className={styles.raw}>
-      <button type="button" className={styles.rawToggle} onClick={load} aria-expanded={state === "done"} disabled={state === "loading"}>
-        <IconChevronDown size={13} className={styles.rawChevron} data-open={state === "done"} />
-        {state === "loading"
-          ? "Chargement des sources collectées…"
-          : state === "done"
-            ? "Masquer les sources collectées"
-            : `Voir les ${count} source${count > 1 ? "s" : ""} collectée${count > 1 ? "s" : ""}`}
-      </button>
-      {state === "error" ? <p className={styles.rawError}>{error}</p> : null}
-      {state === "done" ? (
-        items.length === 0 ? (
-          <p className={styles.rawEmpty}>Aucune source brute associée.</p>
-        ) : (
-          <ul className={styles.rawList}>
-            {items.map((it) => {
-              const url = it.canonical_url || it.url;
-              return (
-                <li key={it.id}>
-                  <a href={url} target="_blank" rel="noopener noreferrer" className={styles.rawLink}>
-                    <span className={styles.rawDomain}>{it.source_name || hostname(url)}</span>
-                    <span className={styles.rawTitle}>{sourceTitleOrFallback(it.title, url)}</span>
-                    <IconExternal size={12} />
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        )
-      ) : null}
-    </div>
   );
 }

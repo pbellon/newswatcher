@@ -9,9 +9,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
   icon?: ReactNode;
-  /** Pour `variant="toggle"` : état actif (aria-pressed). */
+  /** Pressed state for `variant="toggle"` (`aria-pressed`). */
   pressed?: boolean;
-  /** Masque le libellé sur mobile (reste lu par les lecteurs d'écran). */
+  /** Visually hides the label on narrow screens while keeping it accessible. */
   compactLabel?: boolean;
   tone?: "default" | "accent" | "success";
 }

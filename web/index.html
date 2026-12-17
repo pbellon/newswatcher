@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="fr" data-theme="dark">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Newswatcher — le briefing tech du matin : IA, Dev, Sécu." />
+    <meta name="description" content="Newswatcher — daily morning tech briefing." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1e1e2e" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Newswatcher</title>
     <script>
-      // Applique le thème avant le premier rendu (évite le flash clair/sombre).
+      // Apply the stored theme before first paint to prevent a light/dark flash.
       (function () {
         try {
           var t = localStorage.getItem("newswatcher:theme");

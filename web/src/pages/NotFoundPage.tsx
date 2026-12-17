@@ -1,18 +1,20 @@
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { EmptyState } from "../components/States";
 
 export function NotFoundPage() {
+  const { t } = useTranslation();
   return (
     <div style={{ maxWidth: "40rem", margin: "0 auto" }}>
       <EmptyState
-        title="Page introuvable"
+        title={t("notFound.title")}
         action={
           <Link to="/" style={{ color: "var(--link)", textDecoration: "underline" }}>
-            Revenir au briefing
+            {t("notFound.backHome")}
           </Link>
         }
       >
-        Cette adresse ne correspond à aucune vue de Newswatcher.
+        {t("notFound.body")}
       </EmptyState>
     </div>
   );

@@ -1,0 +1,35 @@
+{
+  "plugins": ["react", "react-hooks", "jsx-a11y", "typescript", "vitest"],
+  "ignorePatterns": ["dist", "node_modules", "coverage"],
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/components/**/*.{ts,tsx}"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["../api/client", "**/api/client"],
+                "message": "Presentational components must not import the API client; pass data and callbacks via props."
+              },
+              {
+                "group": ["../app/AppContext", "**/app/AppContext"],
+                "message": "Presentational components must not read AppContext; pass values via props."
+              },
+              {
+                "group": ["../queries/*", "../queries/**", "**/queries/*", "**/queries/**"],
+                "message": "Presentational components must not import TanStack Query modules; pass data and callbacks via props."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

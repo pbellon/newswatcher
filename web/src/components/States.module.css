@@ -1,12 +1,7 @@
 .skeleton {
   display: block;
   border-radius: var(--radius-xs);
-  background: linear-gradient(
-    90deg,
-    var(--skeleton-base) 0%,
-    var(--skeleton-shine) 40%,
-    var(--skeleton-base) 80%
-  );
+  background: linear-gradient(90deg, var(--skeleton-base) 0%, var(--skeleton-shine) 40%, var(--skeleton-base) 80%);
   background-size: 300% 100%;
   animation: shimmer 1.6s ease-in-out infinite;
 }
@@ -49,7 +44,7 @@
   border-bottom: var(--hairline);
 }
 
-/* Bannière d'erreur */
+/* Error banner */
 .error {
   display: flex;
   align-items: center;
@@ -80,7 +75,7 @@
   overflow-wrap: anywhere;
 }
 
-/* État vide */
+/* Empty state */
 .empty {
   display: flex;
   flex-direction: column;

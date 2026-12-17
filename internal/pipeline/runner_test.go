@@ -58,14 +58,14 @@ func testConfig() *config.Config {
 	cfg, err := config.Parse([]byte(`{
 		"default_domain": "tech",
 		"llm": {"model": "gemini-4-hydrogen"},
-		"pipeline": {"timezone": "Europe/Paris", "dedup_lookback_days": 3, "top_stories_count": 3},
+		"pipeline": {"timezone": "UTC", "dedup_lookback_days": 3, "top_stories_count": 3},
 		"domains": {
 			"tech": {
-				"name": "Veille Tech",
-				"language": "fr",
+				"name": "Tech Briefing",
+				"language": "en",
 				"topics": [
-					{"id": "ia", "name": "IA", "description": "IA"},
-					{"id": "secu", "name": "Sécu", "description": "Sécu"}
+					{"id": "ia", "name": "AI", "description": "AI"},
+					{"id": "secu", "name": "Security", "description": "Security"}
 				]
 			}
 		}
@@ -107,10 +107,10 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 				ModelUsed: "gemini-4-hydrogen",
 				Candidates: []llm.CandidateStory{
 					{
-						Title:         "Faille dans un agent IA",
-						Hook:          "Un agent IA exposé.",
-						Summary:       "Détails IA.",
-						WhyItMatters:  "Risque sécurité.",
+						Title:         "Vulnerability in an AI agent",
+						Hook:          "An AI agent exposed.",
+						Summary:       "AI details.",
+						WhyItMatters:  "Security risk.",
 						Tags:          []string{"ia", "cve"},
 						SourceIndices: []int{0},
 					},
@@ -125,10 +125,10 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 				ModelUsed: "gemini-4-hydrogen",
 				Candidates: []llm.CandidateStory{
 					{
-						Title:         "Alerte CERT sur l'agent IA",
-						Hook:          "Alerte critique.",
-						Summary:       "Détails CERT.",
-						WhyItMatters:  "Patch urgent.",
+						Title:         "CERT advisory on the AI agent",
+						Hook:          "Critical alert.",
+						Summary:       "CERT details.",
+						WhyItMatters:  "Urgent patch.",
 						Tags:          []string{"cert", "cve"},
 						SourceIndices: []int{0},
 					},
@@ -148,10 +148,10 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 					Topic:        "secu",
 					Importance:   "top",
 					Rank:         1,
-					Title:        "Faille critique sur un agent IA confirmée par le CERT",
-					Hook:         "Un agent IA largement utilisé est ciblé.",
-					Summary:      "Fusion des deux sources.",
-					WhyItMatters: "Mise à jour immédiate requise.",
+					Title:        "Critical AI agent vulnerability confirmed by CERT",
+					Hook:         "A widely used AI agent is actively targeted.",
+					Summary:      "Merged summary from both sources.",
+					WhyItMatters: "Immediate update required.",
 					Tags:         []string{"ia", "cve", "cert"},
 				},
 			},
@@ -161,7 +161,7 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 
 	runner, err := NewRunner(RunnerOptions{
 		Config:   testConfig(),
-		Profile:  "Profil test",
+		Profile:  "Test profile",
 		Store:    store,
 		Provider: provider,
 		Resolver: resolver,
@@ -178,7 +178,7 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 	_, _, err = store.GetEditionByDate(ctx, "tech", "2026-12-16")
 	assert.Error(t, err, "dry-run must not persist edition")
 
-	// Real run persists edition, merged sources, bonus raw_item, and run_log.
+	// Real run persists edition, merged sources, deduplicated source count, and run_log.
 	res, err := runner.Run(ctx, RunOptions{Date: "2026-12-16"})
 	require.NoError(t, err)
 	assert.Equal(t, "ok", res.Status)
@@ -191,7 +191,6 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 	assert.Equal(t, 3, ed.RawCount)
 	require.Len(t, stories, 1)
 	require.Len(t, stories[0].Sources, 2)
-	assert.Len(t, stories[0].RawItemIDs, 2)
 	assert.Equal(t, "https://openai.example.com/agent-vuln", stories[0].Sources[0].URL)
 
 	// Day 2 should automatically pass Day 1's story title into RecentTitles.
@@ -216,10 +215,10 @@ func TestRunnerPartialFailureStillSavesRemainingTopics(t *testing.T) {
 			"secu": {
 				ModelUsed: "gemini-4-hydrogen",
 				Candidates: []llm.CandidateStory{{
-					Title:         "Patch critique Linux",
-					Hook:          "Correctif noyau.",
-					Summary:       "Résumé.",
-					WhyItMatters:  "Impact prod.",
+					Title:         "Critical Linux kernel patch",
+					Hook:          "Kernel fix released.",
+					Summary:       "Summary.",
+					WhyItMatters:  "Production impact.",
 					SourceIndices: []int{0},
 				}},
 				RawSources: []llm.GroundedSource{{Title: "kernel.org", URI: "https://kernel.org/advisory"}},

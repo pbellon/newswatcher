@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import styles from "./Toast.module.css";
 
-type ToastKind = "info" | "error" | "success";
+export type ToastKind = "info" | "error" | "success";
 
 export interface ToastAction {
   label: string;
@@ -11,7 +12,7 @@ export interface ToastAction {
 
 export interface ToastOptions {
   action?: ToastAction;
-  /** Remplace un toast existant portant la même clé (ex. « triage »). */
+  /** Replaces any existing toast carrying the same key (e.g. `"triage"`). */
   key?: string;
   duration?: number;
 }
@@ -22,6 +23,7 @@ interface ToastItem {
   message: string;
   action?: ToastAction;
   key?: string;
+  duration: number;
 }
 
 interface ToastContextValue {
@@ -30,58 +32,66 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue>({ notify: () => {} });
 
+function ToastEntry({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
+  const { t } = useTranslation();
+
+  // `useEffectEvent` keeps the latest dismiss handler without resetting the timer.
+  const handleAutoDismiss = useEffectEvent(() => {
+    onDismiss(item.id);
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(handleAutoDismiss, item.duration);
+    return () => window.clearTimeout(timer);
+  }, [item.id, item.duration]);
+
+  return (
+    <output className={`${styles.toast} ${styles[item.kind]}`}>
+      <span className={styles.message}>{item.message}</span>
+      {item.action ? (
+        <button
+          type="button"
+          className={styles.action}
+          onClick={() => {
+            item.action?.onClick();
+            onDismiss(item.id);
+          }}
+        >
+          {item.action.label}
+        </button>
+      ) : null}
+      <button type="button" className={styles.close} onClick={() => onDismiss(item.id)} aria-label={t("app.close")}>
+        ×
+      </button>
+    </output>
+  );
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
-  const timers = useRef(new Map<number, number>());
 
   const dismiss = useCallback((id: number) => {
-    window.clearTimeout(timers.current.get(id));
-    timers.current.delete(id);
     setToasts((ts) => ts.filter((t) => t.id !== id));
   }, []);
 
-  const notify = useCallback(
-    (message: string, kind: ToastKind = "info", options: ToastOptions = {}) => {
-      const id = nextId.current++;
-      setToasts((ts) => {
-        const kept = options.key ? ts.filter((t) => t.key !== options.key) : ts;
-        return [...kept.slice(-2), { id, kind, message, action: options.action, key: options.key }];
-      });
-      const duration = options.duration ?? (kind === "error" ? 6000 : options.action ? 5000 : 3500);
-      timers.current.set(
-        id,
-        window.setTimeout(() => dismiss(id), duration),
-      );
-    },
-    [dismiss],
-  );
+  const notify = useCallback((message: string, kind: ToastKind = "info", options: ToastOptions = {}) => {
+    const id = nextId.current++;
+    const duration = options.duration ?? (kind === "error" ? 6000 : options.action ? 5000 : 3500);
+    setToasts((ts) => {
+      const kept = options.key ? ts.filter((t) => t.key !== options.key) : ts;
+      return [...kept.slice(-2), { id, kind, message, action: options.action, key: options.key, duration }];
+    });
+  }, []);
 
   const value = useMemo(() => ({ notify }), [notify]);
 
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className={styles.region} role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`${styles.toast} ${styles[t.kind]}`}>
-            <span className={styles.message}>{t.message}</span>
-            {t.action ? (
-              <button
-                type="button"
-                className={styles.action}
-                onClick={() => {
-                  t.action?.onClick();
-                  dismiss(t.id);
-                }}
-              >
-                {t.action.label}
-              </button>
-            ) : null}
-            <button type="button" className={styles.close} onClick={() => dismiss(t.id)} aria-label="Fermer">
-              ×
-            </button>
-          </div>
+      <div className={styles.region} aria-live="polite">
+        {toasts.map((item) => (
+          <ToastEntry key={item.id} item={item} onDismiss={dismiss} />
         ))}
       </div>
     </ToastContext.Provider>

@@ -1,9 +1,26 @@
-// Types partagés — miroir du contrat JSON de l'API Go (`/api/*`).
+// Shared API types mirroring the Go HTTP JSON contract (`/api/*`).
 
 export type Importance = "top" | "standard" | "brief";
 export type Feedback = "up" | "down";
 export type RunStatus = "ok" | "partial" | "error" | "running" | (string & {});
-export type SourceKind = "grounding" | "rss";
+
+export const API_ERROR_CODES = [
+  "method_not_allowed",
+  "not_found",
+  "invalid_domain",
+  "invalid_date",
+  "invalid_id",
+  "invalid_query",
+  "invalid_json",
+  "invalid_patch",
+  "edition_not_found",
+  "story_not_found",
+  "internal_error",
+  "network_unreachable",
+  "unexpected",
+] as const;
+
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 
 export interface Topic {
   id: string;
@@ -20,6 +37,7 @@ export interface Domain {
 
 export interface Meta {
   default_domain: string;
+  timezone: string;
   domains: Domain[];
 }
 
@@ -76,7 +94,6 @@ export interface Story {
   summary: string;
   why_it_matters: string;
   sources: StorySource[] | null;
-  raw_item_ids: number[] | null;
   tags: string[] | null;
   first_viewed_at: string | null;
   last_viewed_at: string | null;
@@ -85,21 +102,6 @@ export interface Story {
   saved_at: string | null;
   feedback: Feedback | null;
   feedback_reason: string | null;
-}
-
-export interface RawItem {
-  id: number;
-  domain: string;
-  topic: string;
-  source_kind: SourceKind | (string & {});
-  source_name: string;
-  url: string;
-  canonical_url: string;
-  title: string;
-  excerpt: string;
-  published_at: string | null;
-  fetched_at: string;
-  edition_id: number | null;
 }
 
 export interface EditionDetail {
@@ -119,11 +121,6 @@ export interface MarkReadResponse {
   unread_count: number;
 }
 
-export interface StoryDetail {
-  story: Story;
-  raw_items: RawItem[];
-}
-
 export interface StoriesResponse {
   stories: Story[];
   total: number;
@@ -131,18 +128,12 @@ export interface StoriesResponse {
 
 export interface StoryStatePatch {
   read?: boolean;
-  /** « Ignorer » : exclusif avec `read` (ne jamais envoyer read:true + dismissed:true). */
+  /** Mutually exclusive with `read: true`. */
   dismissed?: boolean;
   viewed?: boolean;
   saved?: boolean;
   feedback?: Feedback | "";
   feedback_reason?: string;
-}
-
-export interface ItemsResponse {
-  items: RawItem[];
-  total: number;
-  available_sources: string[];
 }
 
 export interface TokenUsage {

@@ -79,18 +79,18 @@ type RunOptions struct {
 
 // RunResult summarizes the outcome of a pipeline run.
 type RunResult struct {
-	Domain           string         `json:"domain"`
-	Date             string         `json:"date"`
-	Status           string         `json:"status"`
-	DryRun           bool           `json:"dry_run"`
-	EditionID        int64          `json:"edition_id,omitempty"`
-	ModelUsed        string         `json:"model_used"`
-	RawItemsCount    int            `json:"raw_items_count"`
-	URLResolveErrors int            `json:"url_resolve_errors"`
+	Domain           string          `json:"domain"`
+	Date             string          `json:"date"`
+	Status           string          `json:"status"`
+	DryRun           bool            `json:"dry_run"`
+	EditionID        int64           `json:"edition_id,omitempty"`
+	ModelUsed        string          `json:"model_used"`
+	RawItemsCount    int             `json:"raw_items_count"`
+	URLResolveErrors int             `json:"url_resolve_errors"`
 	Stories          []db.StoryInput `json:"stories"`
-	Usage            llm.TokenUsage `json:"usage"`
-	Duration         time.Duration  `json:"duration"`
-	Errors           []string       `json:"errors,omitempty"`
+	Usage            llm.TokenUsage  `json:"usage"`
+	Duration         time.Duration   `json:"duration"`
+	Errors           []string        `json:"errors,omitempty"`
 }
 
 // Run executes the full daily briefing pipeline for one domain and date.
@@ -213,13 +213,11 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		r.logger.Warn("some grounding URLs failed to resolve", "failures", resolveFailures)
 	}
 
-	// Materialize deduplicated raw_items and indexed candidates with verified sources.
-	rawItemsByURL := make(map[string]db.RawItem)
-	var rawItems []db.RawItem
+	// Deduplicate resolved grounding source URLs and build indexed candidates with verified sources.
+	seenGroundingURLs := make(map[string]struct{})
 	var candidates []enrichedCandidate
 	candByID := make(map[int]enrichedCandidate)
 
-	fetchedAt := r.nowFunc().UTC()
 	nextCandID := 1
 
 	for _, oc := range outcomes {
@@ -227,7 +225,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 			continue
 		}
 
-		// Register ALL grounding chunks as raw_items (including bonus sources for /explore).
 		resolvedChunks := make([]db.Source, len(oc.resp.RawSources))
 		for idx, src := range oc.resp.RawSources {
 			if src.URI == "" {
@@ -242,30 +239,12 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 			if title == "" {
 				title = dom
 			}
-			sourceName := dom
-			if sourceName == "" {
-				sourceName = title
-			}
 			resolvedChunks[idx] = db.Source{
 				Title:  title,
 				URL:    cleanURL,
 				Domain: dom,
 			}
-
-			if _, exists := rawItemsByURL[cleanURL]; !exists {
-				item := db.RawItem{
-					Domain:       domainID,
-					Topic:        oc.topic.ID,
-					SourceKind:   "grounding",
-					SourceName:   sourceName,
-					URL:          cleanURL,
-					CanonicalURL: cleanURL,
-					Title:        title,
-					FetchedAt:    fetchedAt,
-				}
-				rawItemsByURL[cleanURL] = item
-				rawItems = append(rawItems, item)
-			}
+			seenGroundingURLs[cleanURL] = struct{}{}
 		}
 
 		for _, c := range oc.resp.Candidates {
@@ -273,7 +252,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 				continue
 			}
 			var srcs []db.Source
-			var urls []string
 			var domains []string
 			seenURL := make(map[string]struct{})
 			seenDom := make(map[string]struct{})
@@ -291,7 +269,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 				}
 				seenURL[rs.URL] = struct{}{}
 				srcs = append(srcs, rs)
-				urls = append(urls, rs.URL)
 				if rs.Domain != "" {
 					if _, dup := seenDom[rs.Domain]; !dup {
 						seenDom[rs.Domain] = struct{}{}
@@ -312,7 +289,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 					SourceDomains: domains,
 				},
 				sources: srcs,
-				rawURLs: urls,
 			}
 			candidates = append(candidates, ec)
 			candByID[nextCandID] = ec
@@ -376,7 +352,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 				continue
 			}
 			var mergedSources []db.Source
-			var mergedURLs []string
 			seenURL := make(map[string]struct{})
 			fallbackTopic := ""
 
@@ -394,7 +369,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 					}
 					seenURL[src.URL] = struct{}{}
 					mergedSources = append(mergedSources, src)
-					mergedURLs = append(mergedURLs, src.URL)
 				}
 			}
 
@@ -417,7 +391,6 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 				Summary:      s.Summary,
 				WhyItMatters: s.WhyItMatters,
 				Sources:      mergedSources,
-				RawURLs:      mergedURLs,
 				Tags:         s.Tags,
 			})
 		}
@@ -437,6 +410,7 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		status = "partial"
 	}
 
+	rawCount := len(seenGroundingURLs)
 	finishedAt := r.nowFunc().UTC()
 	var editionID int64
 
@@ -447,7 +421,7 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 			GeneratedAt: finishedAt,
 			Status:      status,
 			ModelUsed:   modelUsed,
-			RawItems:    rawItems,
+			RawCount:    rawCount,
 			Stories:     finalStories,
 		})
 		if err != nil {
@@ -461,7 +435,7 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 			StartedAt:      startedAt,
 			FinishedAt:     finishedAt,
 			Status:         status,
-			ItemsFetched:   len(rawItems),
+			ItemsFetched:   rawCount,
 			StoriesCreated: len(finalStories),
 			ModelUsed:      modelUsed,
 			TokenUsageJSON: string(usageJSON),
@@ -478,7 +452,7 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		DryRun:           opts.DryRun,
 		EditionID:        editionID,
 		ModelUsed:        modelUsed,
-		RawItemsCount:    len(rawItems),
+		RawItemsCount:    rawCount,
 		URLResolveErrors: resolveFailures,
 		Stories:          finalStories,
 		Usage:            totalUsage,
@@ -583,7 +557,6 @@ func normalizeStoryOrdering(stories []db.StoryInput) {
 type enrichedCandidate struct {
 	indexed llm.IndexedCandidate
 	sources []db.Source
-	rawURLs []string
 }
 
 func fallbackStoriesFromCandidates(cands []enrichedCandidate, topCount int) []db.StoryInput {
@@ -602,7 +575,6 @@ func fallbackStoriesFromCandidates(cands []enrichedCandidate, topCount int) []db
 			Summary:      c.indexed.Summary,
 			WhyItMatters: c.indexed.WhyItMatters,
 			Sources:      c.sources,
-			RawURLs:      c.rawURLs,
 			Tags:         c.indexed.Tags,
 		})
 	}

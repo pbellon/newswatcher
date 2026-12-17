@@ -1,0 +1,254 @@
+{
+  "app": {
+    "brand": "Newswatcher",
+    "brandAria": "Newswatcher — daily briefing",
+    "skipToContent": "Skip to content",
+    "loading": "Loading…",
+    "close": "Close",
+    "retry": "Retry",
+    "reset": "Reset",
+    "clearFilters": "Clear filters",
+    "loadMore": "Load more",
+    "progressCount": "{{shown}} of {{total}}",
+    "theme": {
+      "toLight": "Switch to light theme",
+      "toDark": "Switch to dark theme",
+      "lightTitle": "Light theme",
+      "darkTitle": "Dark theme"
+    }
+  },
+  "nav": {
+    "primaryLabel": "Primary navigation",
+    "mobileLabel": "Mobile navigation",
+    "briefing": "Briefing",
+    "search": "Search",
+    "memory": "Memory",
+    "runs": "Runs",
+    "unreadBadge_one": "{{count}} unread",
+    "unreadBadge_other": "{{count}} unread"
+  },
+  "counts": {
+    "story_one": "{{count}} story",
+    "story_other": "{{count}} stories",
+    "unread_one": "{{count}} unread",
+    "unread_other": "{{count}} unread",
+    "read_one": "{{count}} read",
+    "read_other": "{{count}} read",
+    "dismissed_one": "{{count}} dismissed",
+    "dismissed_other": "{{count}} dismissed"
+  },
+  "topics": {
+    "all": "All",
+    "filterLabel": "Filter by topic",
+    "short": {
+      "ia": "AI",
+      "dev": "Dev",
+      "secu": "Sec"
+    }
+  },
+  "story": {
+    "readMore": "Read more",
+    "collapse": "Collapse",
+    "markRead": "Read",
+    "markReadTitle": "Mark as read",
+    "markUnreadTitle": "Mark as unread",
+    "dismiss": "Dismiss",
+    "dismissTitle": "Dismiss this story without marking it read",
+    "undismissTitle": "Restore dismissed story",
+    "restore": "Restore",
+    "restoreTitle": "Move this story back to the briefing",
+    "save": "Save",
+    "saveTitle": "Save for later",
+    "unsaveTitle": "Remove from saved",
+    "savedBadge": "Saved",
+    "statusRead": "Read",
+    "statusDismissed": "Dismissed",
+    "essentialBadge": "Top pick",
+    "essentialTitle": "Featured in this edition's top stories",
+    "whyItMatters": "Why it matters",
+    "sources": "Sources",
+    "tags": "Tags",
+    "lastViewed": "Last viewed {{when}}",
+    "copyMarkdown": "Copy Markdown",
+    "copyMarkdownTitle": "Copy this story as Markdown",
+    "copied": "Copied ✓",
+    "copyFailed": "Copy failed",
+    "markdownWatchTag": "news"
+  },
+  "briefing": {
+    "eyebrow": "Morning edition",
+    "generatedAt": "Generated at {{time}}",
+    "allHandled": "All caught up",
+    "loading": "Loading edition…",
+    "loadErrorTitle": "Unable to load edition",
+    "markAllRead": "Mark all read",
+    "restoreAll": "Restore all",
+    "restoreAllTitle": "Move all read and dismissed stories back to the briefing",
+    "prevEdition": "Previous edition",
+    "prevEditionDate": "Previous edition ({{date}})",
+    "noPrevEdition": "No previous edition",
+    "nextEdition": "Next edition",
+    "nextEditionDate": "Next edition ({{date}})",
+    "noNextEdition": "No next edition",
+    "selectEdition": "Choose an edition",
+    "partialNotice": "Partial edition: part of the collection failed.",
+    "errorNotice": "This edition encountered an error during generation.",
+    "viewRuns": "View runs",
+    "sections": {
+      "top": "Top stories",
+      "topHint": "The stories not to miss",
+      "standard": "To read",
+      "brief": "In brief",
+      "briefHint": "Click a title to expand",
+      "handled": "Read or dismissed"
+    },
+    "filterEmpty": "Nothing left to read for this topic in this edition.",
+    "showAllTopics": "Show all topics",
+    "done": {
+      "title": "All caught up for today",
+      "body_one": "{{count}} story covered. Want to explore more? <0>Search the archives</0>, or revisit saved items in <1>Memory</1>.",
+      "body_other": "{{count}} stories covered. Want to explore more? <0>Search the archives</0>, or revisit saved items in <1>Memory</1>."
+    },
+    "endNote": "End of edition.",
+    "searchArchives": "Search the archives",
+    "empty": {
+      "noEditionsTitle": "No editions yet",
+      "noEditionsBody": "The first briefing will appear here after the next daily run. To generate one right away, run <0>newswatcher run</0> on the server.",
+      "missingDateTitle": "No edition for {{date}}",
+      "missingDateBody": "No briefing was generated for this date.",
+      "backToLatest": "Back to latest edition",
+      "noStoriesTitle": "Empty edition",
+      "noStoriesBody": "This day's run did not produce any stories."
+    },
+    "toasts": {
+      "markedRead": "Read: “{{title}}”",
+      "dismissed": "Dismissed: “{{title}}”",
+      "undo": "Undo",
+      "editionRead": "Edition marked as read.",
+      "editionRestored": "Edition restored to unread."
+    }
+  },
+  "explore": {
+    "eyebrow": "Archives",
+    "title": "Search the archive",
+    "subtitle": "Every story from past editions, searchable by title, summary, tag, or source site. Revisit a topic or save it for later.",
+    "searchLabel": "Search the archive",
+    "searchPlaceholder": "Search a story, tag, or source site…",
+    "importanceGroup": "Filter by section",
+    "importance": {
+      "all": "All",
+      "top": "Top stories",
+      "standard": "To read",
+      "brief": "In brief"
+    },
+    "periodGroup": "Date range",
+    "from": "From",
+    "to": "To",
+    "loading": "Searching archives…",
+    "loadErrorTitle": "Unable to load archive",
+    "unknownDate": "Unknown date",
+    "viewEdition": "View edition",
+    "empty": {
+      "noResultsTitle": "No matching stories",
+      "noResultsBody": "Nothing matches these filters. Try another keyword, source site, or wider date range.",
+      "noArchiveTitle": "Archive is empty",
+      "noArchiveBody": "Stories will appear here as soon as the first edition is generated."
+    }
+  },
+  "memory": {
+    "eyebrow": "Memory",
+    "title": "What you kept",
+    "subtitle": "Revisit saved stories, copy them into your notes, or dig deeper later.",
+    "tabsLabel": "Memory views",
+    "tabs": {
+      "saved": "Saved",
+      "savedHint": "Stories bookmarked to explore, reference, or write about.",
+      "viewed": "Viewed",
+      "viewedHint": "Everything you expanded, most recent first."
+    },
+    "searchLabel": "Search memory",
+    "searchPlaceholder": "Search a story or tag…",
+    "copyAll": "Copy all ({{count}})",
+    "copyAllTitle": "Copy all displayed stories as Markdown",
+    "loadErrorTitle": "Unable to load memory",
+    "empty": {
+      "noResultsTitle": "No results",
+      "noResultsBody": "Nothing matches this search in “{{tab}}”.",
+      "savedTitle": "Nothing saved yet",
+      "savedBody": "In the briefing, click <0>Save</0> on any story to find it here and copy it as Markdown to your notes.",
+      "viewedTitle": "No viewed stories",
+      "viewedBody": "Stories you expand in the briefing will appear here automatically."
+    }
+  },
+  "runs": {
+    "eyebrow": "Health",
+    "title": "Collection runs",
+    "subtitle": "The daily run executes automatically ({{timeZone}}). Check status, duration, and token usage at a glance.",
+    "refresh": "Refresh",
+    "loading": "Loading runs…",
+    "loadErrorTitle": "Unable to load runs",
+    "empty": {
+      "title": "No runs recorded",
+      "body": "The first run will appear here on schedule, or as soon as you trigger <0>newswatcher run</0> manually."
+    },
+    "missingToday": "No run recorded today yet: the daily timer may not have executed.",
+    "latest": {
+      "heading": "Latest run",
+      "duration": "Duration",
+      "stories": "Stories created",
+      "sources": "Sources fetched",
+      "searches": "Web searches",
+      "tokens": "Tokens",
+      "model": "Model:",
+      "tokenBreakdown": "Prompt: {{prompt}} · Response: {{candidate}} · Reasoning: {{thought}}"
+    },
+    "history": {
+      "heading": "History"
+    },
+    "table": {
+      "started": "Started",
+      "status": "Status",
+      "duration": "Duration",
+      "stories": "Stories",
+      "sources": "Sources",
+      "model": "Model",
+      "tokens": "Tokens",
+      "searches": "Searches",
+      "details": "Details",
+      "errorButton": "Error"
+    },
+    "status": {
+      "ok": "OK",
+      "partial": "Partial",
+      "error": "Error",
+      "running": "Running"
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "This address does not match any Newswatcher view.",
+    "backHome": "Back to briefing"
+  },
+  "errors": {
+    "defaultTitle": "Unable to load data",
+    "mutationReverted": "Change reverted: {{reason}}",
+    "editionUpdateFailed": "Unable to update edition: {{reason}}",
+    "loadMoreFailed": "Unable to load more items: {{reason}}",
+    "clipboardDenied": "Could not copy: clipboard access was denied.",
+    "codes": {
+      "method_not_allowed": "Method not allowed by the server.",
+      "not_found": "Requested resource was not found.",
+      "invalid_domain": "Unknown briefing domain.",
+      "invalid_date": "Invalid date parameter.",
+      "invalid_id": "Invalid resource identifier.",
+      "invalid_query": "Invalid filter parameters.",
+      "invalid_json": "Invalid request payload.",
+      "invalid_patch": "Invalid story state update.",
+      "edition_not_found": "No edition found for this request.",
+      "story_not_found": "This story no longer exists.",
+      "internal_error": "Internal server error.",
+      "network_unreachable": "Server unreachable. Check that Newswatcher is running and the network is available.",
+      "unexpected": "Unexpected error."
+    }
+  }
+}

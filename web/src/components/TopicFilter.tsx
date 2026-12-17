@@ -1,25 +1,35 @@
-import { topicShortLabel, useApp } from "../app/AppContext";
+import { useTranslation } from "react-i18next";
+import type { Topic } from "../api/types";
+import { topicShortLabel } from "../lib/stories";
 import styles from "./TopicFilter.module.css";
 
-interface TopicFilterProps {
+export interface TopicFilterProps {
+  topics: Topic[];
   value: string;
   onChange: (topic: string) => void;
   counts?: Record<string, number>;
   label?: string;
 }
 
-/** Pastilles de filtre par thème (Tous / IA / Dev / Sécu), alimentées par /api/meta. */
-export function TopicFilter({ value, onChange, counts, label = "Filtrer par thème" }: TopicFilterProps) {
-  const { topics } = useApp();
+/** Topic filter pills (All / AI / Dev / Sec) driven purely by props. */
+export function TopicFilter({ topics, value, onChange, counts, label }: TopicFilterProps) {
+  const { t } = useTranslation();
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : undefined;
 
   const options = [
-    { id: "", label: "Tous", count: total, cls: styles.all },
-    ...topics.map((t) => ({ id: t.id, label: topicShortLabel(t.id, t.name), count: counts?.[t.id], cls: styles[t.id] ?? styles.other, title: t.name })),
+    { id: "", label: t("topics.all"), count: total, cls: styles.all, title: undefined as string | undefined },
+    ...topics.map((topic) => ({
+      id: topic.id,
+      label: topicShortLabel(topic.id, topic.name, t),
+      count: counts?.[topic.id],
+      cls: styles[topic.id] ?? styles.other,
+      title: topic.name,
+    })),
   ];
 
   return (
-    <div className={styles.group} role="group" aria-label={label}>
+    <fieldset className={styles.group}>
+      <legend className="visually-hidden">{label ?? t("topics.filterLabel")}</legend>
       {options.map((o) => {
         const active = value === o.id;
         return (
@@ -28,7 +38,7 @@ export function TopicFilter({ value, onChange, counts, label = "Filtrer par thè
             type="button"
             className={`${styles.pill} ${o.cls} ${active ? styles.active : ""}`}
             aria-pressed={active}
-            title={"title" in o ? o.title : undefined}
+            title={o.title}
             onClick={() => onChange(o.id)}
           >
             {o.id ? <span className={styles.dot} aria-hidden="true" /> : null}
@@ -37,6 +47,6 @@ export function TopicFilter({ value, onChange, counts, label = "Filtrer par thè
           </button>
         );
       })}
-    </div>
+    </fieldset>
   );
 }

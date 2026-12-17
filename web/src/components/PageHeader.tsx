@@ -24,7 +24,17 @@ export function PageHeader({
   );
 }
 
-export function SectionHeading({ title, count, hint, id }: { title: string; count?: number; hint?: ReactNode; id?: string }) {
+export function SectionHeading({
+  title,
+  count,
+  hint,
+  id,
+}: {
+  title: string;
+  count?: number;
+  hint?: ReactNode;
+  id?: string;
+}) {
   return (
     <div className={styles.section}>
       <h2 className={styles.sectionTitle} id={id}>

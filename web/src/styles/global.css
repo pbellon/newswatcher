@@ -1,4 +1,4 @@
-/* Styles globaux de base (le reste vit dans des CSS Modules). */
+/* Base global styles (component styles live in CSS Modules). */
 
 html {
   background: var(--bg);
@@ -13,7 +13,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font-size: var(--text-base);
-  transition: background-color var(--duration) ease, color var(--duration) ease;
+  transition:
+    background-color var(--duration) ease,
+    color var(--duration) ease;
 }
 
 ::selection {
@@ -54,7 +56,7 @@ a:not([class]):hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Lien d'évitement */
+/* Skip navigation link */
 .skip-link {
   position: absolute;
   left: var(--space-4);
@@ -70,8 +72,17 @@ a:not([class]):hover {
   top: var(--space-2);
 }
 
-/* Barres de défilement discrètes */
+/* Subtle scrollbars */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--surface-strong) transparent;
+}
+
+/* Neutralize ViewTransition animations when reduced motion is requested. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+  }
 }

@@ -109,14 +109,14 @@ type geminiAPIError struct {
 }
 
 type geminiCandidate struct {
-	Content           geminiContent           `json:"content"`
-	FinishReason      string                  `json:"finishReason"`
-	GroundingMetadata *geminiGroundingMeta    `json:"groundingMetadata,omitempty"`
+	Content           geminiContent        `json:"content"`
+	FinishReason      string               `json:"finishReason"`
+	GroundingMetadata *geminiGroundingMeta `json:"groundingMetadata,omitempty"`
 }
 
 type geminiGroundingMeta struct {
-	WebSearchQueries  []string                `json:"webSearchQueries"`
-	GroundingChunks   []geminiGroundingChunk  `json:"groundingChunks"`
+	WebSearchQueries  []string                 `json:"webSearchQueries"`
+	GroundingChunks   []geminiGroundingChunk   `json:"groundingChunks"`
 	GroundingSupports []geminiGroundingSupport `json:"groundingSupports"`
 }
 
@@ -180,7 +180,7 @@ func (g *GeminiProvider) SearchTopic(ctx context.Context, req TopicSearchRequest
 	var out *TopicSearchResponse
 	for attempt := 1; attempt <= 2; attempt++ {
 		if attempt == 2 {
-			payload.Contents[0].Parts[0].Text += "\n\nIMPORTANT : Tu n'as lancé aucune recherche web au premier essai. Utilise obligatoirement l'outil google_search pour sourcer et vérifier chaque actualité."
+			payload.Contents[0].Parts[0].Text += "\n\nIMPORTANT: You ran zero web searches on the first attempt. You MUST use the google_search tool to source and verify every news item."
 		}
 
 		resp, err := g.generateContent(ctx, req.Model, payload)
@@ -561,15 +561,15 @@ func assignGroundingSources(
 
 func buildTopicSystemPrompt(profile, language string) string {
 	var b strings.Builder
-	b.WriteString("Tu es le moteur de collecte et d'extraction éditoriale de Newswatcher.\n")
+	b.WriteString("You are the news collection and editorial extraction engine for Newswatcher.\n")
 	if language != "" {
-		fmt.Fprintf(&b, "Langue de rédaction obligatoire : %s.\n", language)
+		fmt.Fprintf(&b, "Mandatory output language: %s.\n", language)
 	}
-	b.WriteString("Tu DOIS obligatoirement utiliser l'outil Google Search pour rechercher et vérifier chaque actualité récente (ne réponds jamais uniquement de mémoire).\n")
-	b.WriteString("Ne mets AUCUNE URL dans les champs texte (les sources sont automatiquement attribuées via le grounding).\n")
-	b.WriteString("Réponds uniquement en JSON valide respectant strictement le schéma fourni.\n")
+	b.WriteString("You MUST use the Google Search tool to research and verify every recent news item (never answer solely from memory).\n")
+	b.WriteString("Do NOT include any URLs in text fields (sources are attributed automatically via grounding metadata).\n")
+	b.WriteString("Respond exclusively with valid JSON strictly matching the provided schema.\n")
 	if strings.TrimSpace(profile) != "" {
-		b.WriteString("\n--- PROFIL ÉDITORIAL ---\n")
+		b.WriteString("\n--- EDITORIAL PROFILE ---\n")
 		b.WriteString(profile)
 		b.WriteString("\n")
 	}
@@ -578,17 +578,17 @@ func buildTopicSystemPrompt(profile, language string) string {
 
 func buildTopicUserPrompt(req TopicSearchRequest, maxStories int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Date de l'édition : %s\n", req.Date)
-	fmt.Fprintf(&b, "Domaine : %s\n", req.DomainName)
-	fmt.Fprintf(&b, "Thématique ciblée : %s (id: %s)\n", req.TopicName, req.TopicID)
+	fmt.Fprintf(&b, "Edition date: %s\n", req.Date)
+	fmt.Fprintf(&b, "Domain: %s\n", req.DomainName)
+	fmt.Fprintf(&b, "Target topic: %s (id: %s)\n", req.TopicName, req.TopicID)
 	if req.TopicDescription != "" {
-		fmt.Fprintf(&b, "Périmètre : %s\n", req.TopicDescription)
+		fmt.Fprintf(&b, "Scope: %s\n", req.TopicDescription)
 	}
-	fmt.Fprintf(&b, "\nEffectue plusieurs recherches Google ciblées sur les actualités marquantes des dernières 24 à 48 heures autour de cette thématique, puis extrais jusqu'à %d actualités distinctes, vérifiées et à fort signal.\n", maxStories)
-	b.WriteString("Si moins d'actualités solides existent aujourd'hui, retourne uniquement celles qui valent vraiment le coup (ne comble pas avec du bruit).\n")
+	fmt.Fprintf(&b, "\nRun multiple targeted Google searches for notable developments from the last 24 to 48 hours on this topic, then extract up to %d distinct, verified, high-signal stories.\n", maxStories)
+	b.WriteString("If fewer solid stories exist today, return only the ones genuinely worth reading (never pad with noise).\n")
 
 	if len(req.RecentTitles) > 0 {
-		b.WriteString("\nSujets déjà couverts dans les éditions récentes (à éviter sauf rebondissement majeur) :\n")
+		b.WriteString("\nStories already covered in recent editions (skip unless there is a major new factual development):\n")
 		for _, r := range req.RecentTitles {
 			fmt.Fprintf(&b, "- [%s | %s] %s\n", r.Date, r.Topic, r.Title)
 		}
@@ -601,18 +601,18 @@ func buildSynthesisSystemPrompt(profile, language string, topCount int) string {
 		topCount = 3
 	}
 	var b strings.Builder
-	b.WriteString("Tu es le rédacteur en chef de Newswatcher.\n")
+	b.WriteString("You are the managing editor of Newswatcher.\n")
 	if language != "" {
-		fmt.Fprintf(&b, "Langue de rédaction obligatoire : %s.\n", language)
+		fmt.Fprintf(&b, "Mandatory output language: %s.\n", language)
 	}
-	fmt.Fprintf(&b, "Ta mission : consolider la liste de candidats collectés par thématique en une édition quotidienne cohérente, sans doublons, avec exactement %d sujets en importance \"top\" (ou moins si le total de sujets uniques est inférieur), puis les autres en \"standard\" ou \"brief\".\n", topCount)
-	b.WriteString("Règles strictes :\n")
-	b.WriteString("- N'invente AUCUN sujet absent des candidats fournis.\n")
-	b.WriteString("- Chaque story en sortie doit citer dans `candidate_ids` les IDs numériques exacts du ou des candidats fusionnés (en cas de doublon inter-thématiques, fusionne-les en listant tous leurs IDs).\n")
-	b.WriteString("- Ne mets AUCUNE URL dans les champs texte.\n")
-	b.WriteString("- Attribue un `rank` entier croissant à partir de 1 dans chaque niveau d'importance.\n")
+	fmt.Fprintf(&b, "Your mission: consolidate the per-topic candidate list into a cohesive, deduplicated daily edition with exactly %d stories ranked \"top\" (or fewer if total unique stories is smaller), and the remaining stories ranked \"standard\" or \"brief\".\n", topCount)
+	b.WriteString("Strict rules:\n")
+	b.WriteString("- Never invent any story absent from the provided candidates.\n")
+	b.WriteString("- Each output story MUST reference the exact numeric IDs of its source candidate(s) in `candidate_ids` (for cross-topic duplicates, merge them and list all merged IDs).\n")
+	b.WriteString("- Do NOT include any URLs in text fields.\n")
+	b.WriteString("- Assign ascending integer `rank` values starting at 1 within each importance tier.\n")
 	if strings.TrimSpace(profile) != "" {
-		b.WriteString("\n--- PROFIL ÉDITORIAL ---\n")
+		b.WriteString("\n--- EDITORIAL PROFILE ---\n")
 		b.WriteString(profile)
 		b.WriteString("\n")
 	}
@@ -622,19 +622,19 @@ func buildSynthesisSystemPrompt(profile, language string, topCount int) string {
 func buildSynthesisUserPrompt(req SynthesisRequest) string {
 	candJSON, _ := json.MarshalIndent(req.Candidates, "", "  ")
 	var b strings.Builder
-	fmt.Fprintf(&b, "Date de l'édition : %s\n", req.Date)
-	fmt.Fprintf(&b, "Domaine : %s\n", req.DomainName)
-	fmt.Fprintf(&b, "Thématiques valides : %s\n", strings.Join(req.ValidTopicIDs, ", "))
-	fmt.Fprintf(&b, "Nombre de sujets \"top\" souhaités : %d\n", req.TopCount)
+	fmt.Fprintf(&b, "Edition date: %s\n", req.Date)
+	fmt.Fprintf(&b, "Domain: %s\n", req.DomainName)
+	fmt.Fprintf(&b, "Valid topic IDs: %s\n", strings.Join(req.ValidTopicIDs, ", "))
+	fmt.Fprintf(&b, "Target \"top\" story count: %d\n", req.TopCount)
 
 	if len(req.RecentTitles) > 0 {
-		b.WriteString("\nSujets déjà couverts récemment (écarte les simples redites sans nouveauté majeure) :\n")
+		b.WriteString("\nStories already covered recently (drop simple repeats with no major new development):\n")
 		for _, r := range req.RecentTitles {
 			fmt.Fprintf(&b, "- [%s | %s] %s\n", r.Date, r.Topic, r.Title)
 		}
 	}
 
-	b.WriteString("\nCandidats collectés (JSON) :\n")
+	b.WriteString("\nCollected candidates (JSON):\n")
 	b.Write(candJSON)
 	b.WriteString("\n")
 	return b.String()

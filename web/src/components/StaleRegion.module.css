@@ -1,0 +1,9 @@
+.region {
+  opacity: 1;
+  transition: opacity 150ms ease 0ms;
+}
+
+.region[data-stale="true"] {
+  opacity: 0.55;
+  transition: opacity 150ms ease 100ms;
+}

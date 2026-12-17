@@ -3,7 +3,7 @@
   margin: 0 auto;
 }
 
-/* ---------- Badges de statut ---------- */
+/* ---------- Status badges ---------- */
 .badge {
   --c: var(--text-muted);
   display: inline-flex;
@@ -58,7 +58,7 @@
   }
 }
 
-/* ---------- Bandeau d'avertissement ---------- */
+/* ---------- Missing-run warning banner ---------- */
 .warning {
   display: flex;
   align-items: center;
@@ -76,7 +76,7 @@
   flex-shrink: 0;
 }
 
-/* ---------- Dernier run ---------- */
+/* ---------- Latest run card ---------- */
 .summary {
   display: flex;
   flex-direction: column;
@@ -176,7 +176,7 @@
   overflow: auto;
 }
 
-/* ---------- Historique ---------- */
+/* ---------- History table ---------- */
 .history {
   margin-top: var(--space-10);
 }
@@ -199,7 +199,7 @@
 }
 
 .tableWrap {
-  position: relative; /* confine les éléments positionnés au conteneur défilant */
+  position: relative; /* Confines positioned elements within the scrollable container. */
   overflow-x: auto;
   border: var(--hairline);
   border-radius: var(--radius-md);

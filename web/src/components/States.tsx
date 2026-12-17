@@ -1,14 +1,22 @@
 import type { ReactNode } from "react";
-import { errorMessage } from "../api/client";
+import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { IconAlert, IconInbox, IconRefresh } from "./Icons";
 import styles from "./States.module.css";
 
-export function Skeleton({ width, height = "1em", className }: { width?: string; height?: string; className?: string }) {
+export function Skeleton({
+  width,
+  height = "1em",
+  className,
+}: {
+  width?: string;
+  height?: string;
+  className?: string;
+}) {
   return <span className={`${styles.skeleton} ${className ?? ""}`} style={{ width, height }} aria-hidden="true" />;
 }
 
-/** Squelette de carte de sujet. */
+/** Story card loading skeleton. */
 export function StorySkeleton({ variant = "standard" }: { variant?: "top" | "standard" | "brief" }) {
   if (variant === "brief") {
     return (
@@ -32,28 +40,30 @@ export function StorySkeleton({ variant = "standard" }: { variant?: "top" | "sta
   );
 }
 
-export function LoadingRegion({ label = "Chargement…", children }: { label?: string; children: ReactNode }) {
+export function LoadingRegion({ label, children }: { label?: string; children: ReactNode }) {
+  const { t } = useTranslation();
   return (
-    <div role="status" aria-live="polite" aria-busy="true">
-      <span className="visually-hidden">{label}</span>
+    <div aria-busy="true">
+      <output className="visually-hidden">{label ?? t("app.loading")}</output>
       {children}
     </div>
   );
 }
 
-export function ErrorBanner({ error, onRetry, title = "Impossible de charger les données" }: { error: unknown; onRetry?: () => void; title?: string }) {
+export function ErrorBanner({ message, onRetry, title }: { message: string; onRetry?: () => void; title?: string }) {
+  const { t } = useTranslation();
   return (
     <div className={styles.error} role="alert">
       <span className={styles.errorIcon}>
         <IconAlert size={18} />
       </span>
       <div className={styles.errorBody}>
-        <strong>{title}</strong>
-        <span>{errorMessage(error)}</span>
+        <strong>{title ?? t("errors.defaultTitle")}</strong>
+        <span>{message}</span>
       </div>
       {onRetry ? (
         <Button size="sm" variant="secondary" icon={<IconRefresh size={14} />} onClick={onRetry}>
-          Réessayer
+          {t("app.retry")}
         </Button>
       ) : null}
     </div>

@@ -100,7 +100,7 @@ func (c *Config) applyDefaults() {
 		c.LLM.TimeoutSeconds = 120
 	}
 	if c.Pipeline.Timezone == "" {
-		c.Pipeline.Timezone = "Europe/Paris"
+		c.Pipeline.Timezone = "UTC"
 	}
 	if c.Pipeline.DedupLookbackDays <= 0 {
 		c.Pipeline.DedupLookbackDays = 3
@@ -175,7 +175,7 @@ func (c *Config) Domain(name string) (string, DomainConfig, error) {
 		return "", DomainConfig{}, fmt.Errorf("unknown domain %q", name)
 	}
 	if dom.Language == "" {
-		dom.Language = "fr"
+		dom.Language = "en"
 	}
 	return name, dom, nil
 }

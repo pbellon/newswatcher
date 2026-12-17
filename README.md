@@ -8,7 +8,9 @@ Newswatcher runs a scheduled daily briefing pipeline using the Gemini API with G
 
 - **Pipeline (`newswatcher run`)**: fetches current stories per configured topic via Gemini Search Grounding, deduplicates against recent editions, synthesizes ranked tiers (`top`, `standard`, `brief`), resolves canonical source URLs, and persists everything in SQLite.
 - **Web server & API (`newswatcher serve`)**: serves the JSON API (`/api/meta`, `/api/status`, `/api/editions/...`, `/api/stories/...`, `/api/runs`) and the embedded React SPA. The web server never loads or accesses the Gemini API key.
-- **Nix flake & NixOS module**: builds the frontend (`packages.<sys>.web`) and single-binary server (`packages.<sys>.default`) reproducibly offline, and exports `nixosModules.default` with separate hardened systemd units for serving and scheduled generation.
+- **Nix flake & NixOS module**: builds and tests the frontend (`packages.<sys>.web`) and single-binary server (`packages.<sys>.default`) reproducibly offline, and exports `nixosModules.default` with separate hardened systemd units for serving and scheduled generation.
+
+See [docs/index.md](docs/index.md) for architecture and layer-specific development guides.
 
 ## Quick Start
 
@@ -51,7 +53,7 @@ nix run .#default -- serve --config config/config.jsonc --db data/newswatcher.db
 
 ## Configuration
 
-- `config/config.jsonc`: LLM provider/model settings, pipeline parameters (timezone, dedup lookback, story counts, URL resolver timeouts), default listen address, and domains/topics.
+- `config/config.jsonc`: LLM provider/model settings, pipeline parameters (timezone, dedup lookback, story counts, URL resolver timeouts), default listen address, and domains/topics. Defaults to `"language": "en"` and `"timezone": "UTC"`; setting `domains.<id>.language` to `"en"` or `"fr"` configures both generated briefings and the web UI (`i18next`) for that instance.
 - `config/profile.md`: editorial guidelines (language, tone, inclusion/exclusion rules, summary structure, and tier ranking criteria).
 
 Both files are installed into `$out/share/newswatcher/` by the Nix package as defaults and can be overridden via CLI flags or NixOS module options.
@@ -89,8 +91,12 @@ The module runs two isolated systemd units under a dedicated `newswatcher` syste
 ## Development Checks
 
 ```bash
-nix develop -c sh -c 'cd web && npx tsc --noEmit && npm run build'
 nix develop -c go vet ./...
-nix develop -c go test -count=1 -race ./...
+nix develop -c go test -race -count=1 ./...
+nix develop -c npm --prefix web run typecheck
+nix develop -c npm --prefix web run lint
+nix develop -c npm --prefix web run format:check
+nix develop -c npm --prefix web test
+nix develop -c npm --prefix web run build
 nix build --no-link --no-write-lock-file .#default
 ```

@@ -49,23 +49,6 @@ type Edition struct {
 	ReadAt      *time.Time `json:"read_at,omitempty"`
 }
 
-// RawItem represents a source URL collected via grounding or (later) RSS.
-type RawItem struct {
-	ID           int64      `json:"id"`
-	Domain       string     `json:"domain"`
-	Topic        string     `json:"topic"`
-	SourceKind   string     `json:"source_kind"`
-	SourceName   string     `json:"source_name"`
-	URL          string     `json:"url"`
-	CanonicalURL string     `json:"canonical_url"`
-	GUID         string     `json:"guid,omitempty"`
-	Title        string     `json:"title"`
-	Excerpt      string     `json:"excerpt"`
-	PublishedAt  *time.Time `json:"published_at"`
-	FetchedAt    time.Time  `json:"fetched_at"`
-	EditionID    *int64     `json:"edition_id"`
-}
-
 // Story represents one curated news item inside an Edition.
 type Story struct {
 	ID             int64      `json:"id"`
@@ -80,7 +63,6 @@ type Story struct {
 	Summary        string     `json:"summary"`
 	WhyItMatters   string     `json:"why_it_matters"`
 	Sources        []Source   `json:"sources"`
-	RawItemIDs     []int64    `json:"raw_item_ids"`
 	Tags           []string   `json:"tags"`
 	FirstViewedAt  *time.Time `json:"first_viewed_at"`
 	LastViewedAt   *time.Time `json:"last_viewed_at"`
@@ -112,7 +94,7 @@ type RunLog struct {
 	ErrorText      string    `json:"error_text,omitempty"`
 }
 
-// StoryInput holds a story ready to be saved alongside references to raw item URLs.
+// StoryInput holds a story ready to be persisted inside an edition.
 type StoryInput struct {
 	Topic        string
 	Importance   string
@@ -122,25 +104,23 @@ type StoryInput struct {
 	Summary      string
 	WhyItMatters string
 	Sources      []Source
-	RawURLs      []string
 	Tags         []string
 }
 
-// SaveEditionInput bundles an edition, its raw items, and its curated stories for atomic persistence.
+// SaveEditionInput bundles an edition, its collected source count, and its curated stories for atomic persistence.
 type SaveEditionInput struct {
 	Domain      string
 	Date        string
 	GeneratedAt time.Time
 	Status      string
 	ModelUsed   string
-	RawItems    []RawItem
+	RawCount    int
 	Stories     []StoryInput
 }
 
 // SaveEditionResult reports persisted identifiers and counts.
 type SaveEditionResult struct {
 	EditionID      int64
-	RawItemsSaved  int
 	StoriesCreated int
 }
 
@@ -318,7 +298,7 @@ func (s *Store) RecentStoryTitles(ctx context.Context, domain, beforeDate string
 	return out, rows.Err()
 }
 
-// SaveEdition atomically upserts an edition, upserts its raw_items, and replaces its stories.
+// SaveEdition atomically upserts an edition and replaces its stories.
 func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditionResult, error) {
 	tx, err := s.sql.BeginTx(ctx, nil)
 	if err != nil {
@@ -341,63 +321,9 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 			model_used = excluded.model_used,
 			raw_count = excluded.raw_count
 		RETURNING id
-	`, in.Domain, in.Date, genAt.Format(time.RFC3339), in.Status, in.ModelUsed, len(in.RawItems)).Scan(&editionID)
+	`, in.Domain, in.Date, genAt.Format(time.RFC3339), in.Status, in.ModelUsed, in.RawCount).Scan(&editionID)
 	if err != nil {
 		return SaveEditionResult{}, fmt.Errorf("upsert edition (%s, %s): %w", in.Domain, in.Date, err)
-	}
-
-	rawIDByURL := make(map[string]int64, len(in.RawItems))
-	uniqueRawIDs := make(map[int64]struct{}, len(in.RawItems))
-	for _, item := range in.RawItems {
-		if strings.TrimSpace(item.URL) == "" {
-			continue
-		}
-		canonical := item.CanonicalURL
-		if canonical == "" {
-			canonical = item.URL
-		}
-		fetched := item.FetchedAt.UTC()
-		if fetched.IsZero() {
-			fetched = genAt
-		}
-		var pubAt any
-		if item.PublishedAt != nil && !item.PublishedAt.IsZero() {
-			pubAt = item.PublishedAt.UTC().Format(time.RFC3339)
-		}
-
-		var rawID int64
-		err = tx.QueryRowContext(ctx, `
-			INSERT INTO raw_items (
-				domain, topic, source_kind, source_name, url, canonical_url,
-				guid, title, excerpt, published_at, fetched_at, edition_id
-			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(url) DO UPDATE SET
-				canonical_url = excluded.canonical_url,
-				title = CASE WHEN excluded.title != '' THEN excluded.title ELSE raw_items.title END,
-				fetched_at = excluded.fetched_at,
-				edition_id = COALESCE(raw_items.edition_id, excluded.edition_id)
-			RETURNING id
-		`,
-			in.Domain,
-			item.Topic,
-			item.SourceKind,
-			item.SourceName,
-			item.URL,
-			canonical,
-			item.GUID,
-			item.Title,
-			item.Excerpt,
-			pubAt,
-			fetched.Format(time.RFC3339),
-			editionID,
-		).Scan(&rawID)
-		if err != nil {
-			return SaveEditionResult{}, fmt.Errorf("upsert raw_item %q: %w", item.URL, err)
-		}
-		rawIDByURL[item.URL] = rawID
-		rawIDByURL[canonical] = rawID
-		uniqueRawIDs[rawID] = struct{}{}
 	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM stories WHERE edition_id = ?`, editionID); err != nil {
@@ -414,21 +340,6 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 			return SaveEditionResult{}, fmt.Errorf("marshal sources for %q: %w", st.Title, err)
 		}
 
-		rawIDs := make([]int64, 0, len(st.RawURLs))
-		seenID := make(map[int64]struct{}, len(st.RawURLs))
-		for _, u := range st.RawURLs {
-			if id, ok := rawIDByURL[u]; ok {
-				if _, dup := seenID[id]; !dup {
-					seenID[id] = struct{}{}
-					rawIDs = append(rawIDs, id)
-				}
-			}
-		}
-		rawIDsJSON, err := json.Marshal(rawIDs)
-		if err != nil {
-			return SaveEditionResult{}, fmt.Errorf("marshal raw_item_ids for %q: %w", st.Title, err)
-		}
-
 		tags := st.Tags
 		if tags == nil {
 			tags = []string{}
@@ -442,9 +353,9 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 			INSERT INTO stories (
 				edition_id, domain, topic, importance, rank,
 				title, hook, summary, why_it_matters,
-				sources_json, raw_item_ids_json, tags_json
+				sources_json, tags_json
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`,
 			editionID,
 			in.Domain,
@@ -456,7 +367,6 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 			st.Summary,
 			st.WhyItMatters,
 			string(sourcesJSON),
-			string(rawIDsJSON),
 			string(tagsJSON),
 		); err != nil {
 			return SaveEditionResult{}, fmt.Errorf("insert story %q: %w", st.Title, err)
@@ -469,7 +379,6 @@ func (s *Store) SaveEdition(ctx context.Context, in SaveEditionInput) (SaveEditi
 
 	return SaveEditionResult{
 		EditionID:      editionID,
-		RawItemsSaved:  len(uniqueRawIDs),
 		StoriesCreated: len(in.Stories),
 	}, nil
 }
@@ -529,7 +438,7 @@ func (s *Store) GetEditionByDate(ctx context.Context, domain, date string) (*Edi
 	rows, err := s.sql.QueryContext(ctx, `
 		SELECT id, edition_id, domain, topic, importance, rank,
 		       title, hook, summary, why_it_matters,
-		       sources_json, raw_item_ids_json, tags_json,
+		       sources_json, tags_json,
 		       first_viewed_at, last_viewed_at, read_at, dismissed_at, saved_at,
 		       feedback, feedback_reason
 		FROM stories
@@ -547,19 +456,19 @@ func (s *Store) GetEditionByDate(ctx context.Context, domain, date string) (*Edi
 	stories := make([]Story, 0)
 	for rows.Next() {
 		var st Story
-		var sourcesJSON, rawIDsJSON, tagsJSON string
+		var sourcesJSON, tagsJSON string
 		var firstViewed, lastViewed, readAt, dismissedAt, savedAt, feedback, feedbackReason sql.NullString
 		if err := rows.Scan(
 			&st.ID, &st.EditionID, &st.Domain, &st.Topic, &st.Importance, &st.Rank,
 			&st.Title, &st.Hook, &st.Summary, &st.WhyItMatters,
-			&sourcesJSON, &rawIDsJSON, &tagsJSON,
+			&sourcesJSON, &tagsJSON,
 			&firstViewed, &lastViewed, &readAt, &dismissedAt, &savedAt,
 			&feedback, &feedbackReason,
 		); err != nil {
 			return nil, nil, fmt.Errorf("scan story: %w", err)
 		}
 		st.EditionDate = ed.Date
-		if err := populateStoryJSONFields(&st, sourcesJSON, rawIDsJSON, tagsJSON); err != nil {
+		if err := populateStoryJSONFields(&st, sourcesJSON, tagsJSON); err != nil {
 			return nil, nil, err
 		}
 		st.FirstViewedAt = parseNullTime(firstViewed)

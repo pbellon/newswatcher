@@ -1,22 +1,22 @@
 {
-  // Configuration Newswatcher (JSONC — les commentaires et virgules finales sont supportés).
-  // Les secrets (clé API Gemini) ne vont jamais ici : ils passent par
-  // GEMINI_API_KEY_FILE, $CREDENTIALS_DIRECTORY/gemini-api-key ou GEMINI_API_KEY.
+  // Newswatcher configuration (JSONC — comments and trailing commas are supported).
+  // Secrets (Gemini API key) never go here: pass them via
+  // GEMINI_API_KEY_FILE, $CREDENTIALS_DIRECTORY/gemini-api-key, or GEMINI_API_KEY.
   "default_domain": "tech",
 
   "llm": {
     "provider": "gemini",
     "model": "gemini-4-hydrogen",
-    // Modèle optionnel pour la passe de synthèse éditoriale (vide = même modèle).
+    // Optional model override for the editorial synthesis pass (empty = same model).
     "synthesis_model": "",
-    // Niveau de raisonnement Gemini 3/4 ("minimal" | "low" | "medium" | "high", vide = défaut).
+    // Gemini reasoning level ("minimal" | "low" | "medium" | "high", empty = default).
     "thinking_level": "medium",
     "timeout_seconds": 120
   },
 
   "pipeline": {
-    "timezone": "Europe/Paris",
-    // Nombre d'éditions précédentes chargées pour éviter les redites.
+    "timezone": "UTC",
+    // Number of prior editions loaded to avoid repeat coverage.
     "dedup_lookback_days": 3,
     "top_stories_count": 3,
     "max_stories_per_topic": 6,
@@ -30,23 +30,23 @@
 
   "domains": {
     "tech": {
-      "name": "Veille Tech",
-      "language": "fr",
+      "name": "Tech Briefing",
+      "language": "en",
       "topics": [
         {
           "id": "ia",
-          "name": "Intelligence artificielle",
-          "description": "Nouveaux modèles, outils et agents IA, avancées de recherche majeures, régulation, annonces structurantes de l'écosystème."
+          "name": "Artificial Intelligence",
+          "description": "New models, AI tools and agents, major research breakthroughs, regulation, and significant ecosystem announcements."
         },
         {
           "id": "dev",
-          "name": "Développement informatique",
-          "description": "Sorties majeures de langages, frameworks, runtimes, bases de données, Linux/systèmes et outils développeur, billets d'ingénierie notables et évolutions structurantes de l'écosystème open source. Éviter les sorties mineures/correctives x.y.z sans impact technique substantiel."
+          "name": "Software Development",
+          "description": "Major releases of languages, frameworks, runtimes, databases, Linux/systems, and developer tools, notable engineering posts, and meaningful open-source ecosystem shifts. Avoid minor x.y.z patch releases without substantial technical impact."
         },
         {
           "id": "secu",
-          "name": "Sécurité informatique",
-          "description": "Uniquement les vulnérabilités critiques ou activement exploitées touchant des bibliothèques/frameworks/outils dev très répandus, les OS grand public/serveur courants (Linux, Windows, macOS, iOS, Android), les navigateurs (Chrome/Chromium, Firefox, Safari) ou les incidents supply chain majeurs. Exclure explicitement les appliances et suites enterprise (Oracle DB, SAP, FortiWeb, VMware, Citrix, Ivanti) ainsi que les annonces institutionnelles."
+          "name": "Security",
+          "description": "Only critical or actively exploited vulnerabilities affecting widely used libraries, frameworks, or developer tools, mainstream OSes (Linux, Windows, macOS, iOS, Android), browsers (Chrome/Chromium, Firefox, Safari), or major supply-chain incidents. Explicitly exclude proprietary enterprise appliances and suites (Oracle DB, SAP, FortiWeb, VMware, Citrix, Ivanti) as well as institutional announcements."
         }
       ]
     }

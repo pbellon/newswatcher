@@ -129,7 +129,6 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("/api/stories", allowMethods(s.handleListStories, http.MethodGet, http.MethodHead))
 	mux.Handle("/api/stories/{id}", allowMethods(s.handleStoryByID, http.MethodGet, http.MethodHead))
 	mux.Handle("/api/stories/{id}/state", allowMethods(s.handlePatchStoryState, http.MethodPatch))
-	mux.Handle("/api/items", allowMethods(s.handleListItems, http.MethodGet, http.MethodHead))
 	mux.Handle("/api/runs", allowMethods(s.handleListRuns, http.MethodGet, http.MethodHead))
 
 	// Catch-all for unmatched /api and /api/* paths — MUST return JSON 404, never SPA HTML.
@@ -166,7 +165,7 @@ func allowMethods(next http.HandlerFunc, methods ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Method]; !ok {
 			w.Header().Set("Allow", allowHeader)
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 			return
 		}
 		next(w, r)
@@ -216,7 +215,7 @@ func (s *Server) recoverMiddleware(next http.Handler) http.Handler {
 			if rec := recover(); rec != nil {
 				s.logger.Error("http handler panic", "panic", rec, "method", r.Method, "path", r.URL.Path)
 				if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
-					writeError(w, http.StatusInternalServerError, "internal server error")
+					writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 					return
 				}
 				http.Error(w, "internal server error", http.StatusInternalServerError)

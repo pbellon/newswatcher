@@ -1,8 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// En dev, l'API Go (`newswatcher serve`) écoute sur 127.0.0.1:8080.
-// En prod, `web/dist` est embarqué dans le binaire Go via `go:embed`.
+// In development, the Go API (`newswatcher serve`) listens on 127.0.0.1:8080.
+// In production, `web/dist` is embedded into the Go binary via `go:embed`.
 export default defineConfig({
   plugins: [react()],
   server: {

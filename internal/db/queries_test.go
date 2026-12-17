@@ -34,29 +34,17 @@ func seedSampleEditions(t *testing.T, store *Store) (ed1ID, ed2ID, ed3ID int64) 
 		GeneratedAt: d1,
 		Status:      "ok",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []RawItem{
-			{
-				Topic:        "ia",
-				SourceKind:   "grounding",
-				SourceName:   "anthropic.com",
-				URL:          "https://anthropic.com/news/model-x",
-				CanonicalURL: "https://anthropic.com/news/model-x",
-				Title:        "Model X announcement",
-				Excerpt:      "New reasoning benchmarks",
-				FetchedAt:    d1,
-			},
-		},
+		RawCount:    1,
 		Stories: []StoryInput{
 			{
 				Topic:        "ia",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Sortie de Model X",
-				Hook:         "Un nouveau modèle de raisonnement.",
-				Summary:      "Résumé détaillé de Model X.",
-				WhyItMatters: "Accélère les agents autonomes.",
+				Title:        "Model X release",
+				Hook:         "New reasoning model launched.",
+				Summary:      "Detailed summary of Model X.",
+				WhyItMatters: "Speeds up autonomous agent workflows.",
 				Sources:      []Source{{Title: "Anthropic", URL: "https://anthropic.com/news/model-x", Domain: "anthropic.com"}},
-				RawURLs:      []string{"https://anthropic.com/news/model-x"},
 				Tags:         []string{"llm", "agents"},
 			},
 		},
@@ -69,63 +57,39 @@ func seedSampleEditions(t *testing.T, store *Store) (ed1ID, ed2ID, ed3ID int64) 
 		GeneratedAt: d2,
 		Status:      "ok",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []RawItem{
-			{
-				Topic:        "dev",
-				SourceKind:   "grounding",
-				SourceName:   "go.dev",
-				URL:          "https://go.dev/blog/go127",
-				CanonicalURL: "https://go.dev/blog/go127",
-				Title:        "Go 1.27 released",
-				Excerpt:      "Faster compiler and stdlib improvements",
-				FetchedAt:    d2,
-			},
-			{
-				Topic:        "secu",
-				SourceKind:   "grounding",
-				SourceName:   "cert.ssi.gouv.fr",
-				URL:          "https://cert.ssi.gouv.fr/alerte/CERTFR-2026",
-				CanonicalURL: "https://cert.ssi.gouv.fr/alerte/CERTFR-2026",
-				Title:        "Alerte critique OpenSSH",
-				Excerpt:      "Patch immédiat requis",
-				FetchedAt:    d2.Add(time.Minute),
-			},
-		},
+		RawCount:    2,
 		Stories: []StoryInput{
 			{
 				Topic:        "secu",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Faille critique OpenSSH",
-				Hook:         "Exécution à distance possible.",
-				Summary:      "Une vulnérabilité RCE affecte les serveurs exposés.",
-				WhyItMatters: "Mettre à jour immédiatement les bastions.",
-				Sources:      []Source{{Title: "CERT-FR", URL: "https://cert.ssi.gouv.fr/alerte/CERTFR-2026", Domain: "cert.ssi.gouv.fr"}},
-				RawURLs:      []string{"https://cert.ssi.gouv.fr/alerte/CERTFR-2026"},
+				Title:        "Critical OpenSSH vulnerability",
+				Hook:         "Remote code execution possible.",
+				Summary:      "A critical RCE flaw affects exposed SSH servers.",
+				WhyItMatters: "Patch internet-facing bastions immediately.",
+				Sources:      []Source{{Title: "CERT Advisory", URL: "https://cert.ssi.gouv.fr/alerte/CERTFR-2026", Domain: "cert.ssi.gouv.fr"}},
 				Tags:         []string{"cve", "ssh"},
 			},
 			{
 				Topic:        "dev",
 				Importance:   "standard",
 				Rank:         2,
-				Title:        "Go 1.27 disponible",
-				Hook:         "Nouvelles optimisations du compilateur.",
-				Summary:      "Amélioration des performances et de ServeMux.",
-				WhyItMatters: "Binaires plus rapides en production.",
+				Title:        "Go 1.27 released",
+				Hook:         "New compiler optimizations shipped.",
+				Summary:      "Improved compilation speed and ServeMux features.",
+				WhyItMatters: "Faster binaries in production.",
 				Sources:      []Source{{Title: "Go Blog", URL: "https://go.dev/blog/go127", Domain: "go.dev"}},
-				RawURLs:      []string{"https://go.dev/blog/go127"},
 				Tags:         []string{"golang", "release"},
 			},
 			{
 				Topic:        "dev",
 				Importance:   "brief",
 				Rank:         3,
-				Title:        "En bref : SQLite WAL tips",
-				Hook:         "Petite astuce SQLite.",
-				Summary:      "Utiliser busy_timeout et WAL.",
-				WhyItMatters: "Moins de verrous.",
+				Title:        "Brief: SQLite WAL tips",
+				Hook:         "Quick SQLite tuning note.",
+				Summary:      "Enable WAL mode and busy_timeout.",
+				WhyItMatters: "Fewer lock errors.",
 				Sources:      nil,
-				RawURLs:      nil,
 				Tags:         nil,
 			},
 		},
@@ -138,29 +102,17 @@ func seedSampleEditions(t *testing.T, store *Store) (ed1ID, ed2ID, ed3ID int64) 
 		GeneratedAt: d3,
 		Status:      "partial",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []RawItem{
-			{
-				Topic:        "ia",
-				SourceKind:   "grounding",
-				SourceName:   "blog.google",
-				URL:          "https://blog.google/gemini-4",
-				CanonicalURL: "https://blog.google/gemini-4",
-				Title:        "Gemini 4 launch",
-				Excerpt:      "Grounded search and structured output",
-				FetchedAt:    d3,
-			},
-		},
+		RawCount:    1,
 		Stories: []StoryInput{
 			{
 				Topic:        "ia",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Gemini 4 en production",
-				Hook:         "Grounding natif amélioré.",
-				Summary:      "Latence réduite et schémas JSON stricts.",
-				WhyItMatters: "Réduit le coût de la veille automatisée.",
+				Title:        "Gemini 4 in production",
+				Hook:         "Improved native search grounding.",
+				Summary:      "Lower latency with strict JSON response schemas.",
+				WhyItMatters: "Reduces automated briefing costs.",
 				Sources:      []Source{{Title: "Google Blog", URL: "https://blog.google/gemini-4", Domain: "blog.google"}},
-				RawURLs:      []string{"https://blog.google/gemini-4"},
 				Tags:         []string{"gemini", "grounding"},
 			},
 		},
@@ -183,7 +135,7 @@ func TestEmptyDatabaseQueries(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNotFound)
 	_, err = store.GetEditionDetailByDate(ctx, "tech", "2026-12-16")
 	assert.ErrorIs(t, err, ErrNotFound)
-	_, _, err = store.GetStoryByID(ctx, 42)
+	_, err = store.GetStoryByID(ctx, 42)
 	assert.ErrorIs(t, err, ErrNotFound)
 	_, err = store.SetEditionRead(ctx, 99, true, time.Now())
 	assert.ErrorIs(t, err, ErrNotFound)
@@ -195,14 +147,6 @@ func TestEmptyDatabaseQueries(t *testing.T) {
 	assert.Zero(t, total)
 	require.NotNil(t, stories)
 	assert.Empty(t, stories)
-
-	items, itemTotal, sources, err := store.ListRawItems(ctx, RawItemFilter{Domain: "tech", Limit: 100})
-	require.NoError(t, err)
-	assert.Zero(t, itemTotal)
-	require.NotNil(t, items)
-	assert.Empty(t, items)
-	require.NotNil(t, sources)
-	assert.Empty(t, sources)
 }
 
 func TestEditionsNavigationAndCounts(t *testing.T) {
@@ -239,11 +183,10 @@ func TestEditionsNavigationAndCounts(t *testing.T) {
 	assert.Equal(t, "standard", mid.Stories[1].Importance)
 	assert.Equal(t, "brief", mid.Stories[2].Importance)
 
-	// Story 3 has empty sources/raw_item_ids/tags; slices must be non-nil for JSON [].
+	// Story 3 has empty sources/tags; slices must be non-nil for JSON [].
 	brief := mid.Stories[2]
 	assert.Equal(t, "2026-12-15", brief.EditionDate)
 	assert.NotNil(t, brief.Sources)
-	assert.NotNil(t, brief.RawItemIDs)
 	assert.NotNil(t, brief.Tags)
 }
 
@@ -307,14 +250,14 @@ func TestSetEditionReadAndStoryStateSync(t *testing.T) {
 	st, err = store.UpdateStoryState(ctx, s0, StoryStatePatch{
 		Saved:          boolPtr(true),
 		Feedback:       strPtr("up"),
-		FeedbackReason: strPtr("Très utile"),
+		FeedbackReason: strPtr("Very useful"),
 	}, t2)
 	require.NoError(t, err)
 	assert.NotNil(t, st.SavedAt)
 	require.NotNil(t, st.Feedback)
 	assert.Equal(t, "up", *st.Feedback)
 	require.NotNil(t, st.FeedbackReason)
-	assert.Equal(t, "Très utile", *st.FeedbackReason)
+	assert.Equal(t, "Very useful", *st.FeedbackReason)
 
 	// Empty feedback clears both feedback and feedback_reason.
 	st, err = store.UpdateStoryState(ctx, s0, StoryStatePatch{
@@ -338,7 +281,7 @@ func TestSetEditionReadAndStoryStateSync(t *testing.T) {
 	assert.True(t, res.ReadAt.Equal(t4))
 	assert.Zero(t, res.UnreadCount)
 
-	s0After, _, err := store.GetStoryByID(ctx, s0)
+	s0After, err := store.GetStoryByID(ctx, s0)
 	require.NoError(t, err)
 	require.NotNil(t, s0After.ReadAt)
 	assert.True(t, s0After.ReadAt.Equal(t1))
@@ -350,19 +293,19 @@ func TestSetEditionReadAndStoryStateSync(t *testing.T) {
 	assert.Equal(t, 3, res.UnreadCount)
 }
 
-func TestGetStoryByIDListStoriesAndListRawItems(t *testing.T) {
+func TestGetStoryByIDAndListStories(t *testing.T) {
 	ctx := context.Background()
 	store := openMemoryStore(t)
 	seedSampleEditions(t, store)
 
-	// Fetch story with linked raw_item.
+	// Fetch story by ID.
 	mid, err := store.GetEditionDetailByDate(ctx, "tech", "2026-12-15")
 	require.NoError(t, err)
-	story, rawItems, err := store.GetStoryByID(ctx, mid.Stories[0].ID)
+	story, err := store.GetStoryByID(ctx, mid.Stories[0].ID)
 	require.NoError(t, err)
 	assert.Equal(t, "2026-12-15", story.EditionDate)
-	require.Len(t, rawItems, 1)
-	assert.Equal(t, "cert.ssi.gouv.fr", rawItems[0].SourceName)
+	require.Len(t, story.Sources, 1)
+	assert.Equal(t, "cert.ssi.gouv.fr", story.Sources[0].Domain)
 
 	// Mark two stories saved/viewed at different times to test ordering.
 	t1 := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
@@ -390,14 +333,14 @@ func TestGetStoryByIDListStoriesAndListRawItems(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, total)
 	require.Len(t, byTag, 1)
-	assert.Equal(t, "Go 1.27 disponible", byTag[0].Title)
+	assert.Equal(t, "Go 1.27 released", byTag[0].Title)
 
 	// Substring match across sources_json (case-insensitive domain/URL).
 	bySource, total, err := store.ListStories(ctx, StoryFilter{Domain: "tech", Query: "ANTHROPIC.COM", Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, 1, total)
 	require.Len(t, bySource, 1)
-	assert.Equal(t, "Sortie de Model X", bySource[0].Title)
+	assert.Equal(t, "Model X release", bySource[0].Title)
 
 	// Filter by importance and date range (from/to on edition_date).
 	byImp, total, err := store.ListStories(ctx, StoryFilter{Domain: "tech", Importance: "brief", Limit: 10})
@@ -418,31 +361,6 @@ func TestGetStoryByIDListStoriesAndListRawItems(t *testing.T) {
 	require.Len(t, byDateRange, 2)
 	assert.Equal(t, "2026-12-16", byDateRange[0].EditionDate)
 	assert.Equal(t, "2026-12-15", byDateRange[1].EditionDate)
-
-	// ListRawItems filtering + available_sources.
-	items, total, sources, err := store.ListRawItems(ctx, RawItemFilter{
-		Domain: "tech",
-		From:   "2026-12-15",
-		To:     "2026-12-15",
-		Limit:  50,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	assert.Len(t, items, 2)
-	// available_sources should include all distinct sources for domain "tech", sorted alphabetically.
-	assert.Equal(t, []string{"anthropic.com", "blog.google", "cert.ssi.gouv.fr", "go.dev"}, sources)
-
-	// Filter by source + query.
-	filtered, total, _, err := store.ListRawItems(ctx, RawItemFilter{
-		Domain: "tech",
-		Source: "go.dev",
-		Query:  "STDLIB",
-		Limit:  50,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, 1, total)
-	require.Len(t, filtered, 1)
-	assert.Equal(t, "go.dev", filtered[0].SourceName)
 }
 
 func TestDismissedStateMutualExclusivityEditionSyncAndViewedFilter(t *testing.T) {
@@ -530,13 +448,13 @@ func TestDismissedStateMutualExclusivityEditionSyncAndViewedFilter(t *testing.T)
 	assert.Zero(t, readRes.UnreadCount)
 	assert.NotNil(t, readRes.ReadAt)
 
-	s0After, _, err := store.GetStoryByID(ctx, s0)
+	s0After, err := store.GetStoryByID(ctx, s0)
 	require.NoError(t, err)
 	require.NotNil(t, s0After.DismissedAt)
 	assert.True(t, s0After.DismissedAt.Equal(t2))
 	assert.Nil(t, s0After.ReadAt)
 
-	s2After, _, err := store.GetStoryByID(ctx, s2)
+	s2After, err := store.GetStoryByID(ctx, s2)
 	require.NoError(t, err)
 	require.NotNil(t, s2After.ReadAt)
 	assert.True(t, s2After.ReadAt.Equal(t4))

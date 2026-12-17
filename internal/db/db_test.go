@@ -29,37 +29,17 @@ func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 		GeneratedAt: now,
 		Status:      "ok",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []RawItem{
-			{
-				Topic:        "secu",
-				SourceKind:   "grounding",
-				SourceName:   "aviatrix.ai",
-				URL:          "https://aviatrix.ai/nemesiis",
-				CanonicalURL: "https://aviatrix.ai/nemesiis",
-				Title:        "NemesIIS analysis",
-				FetchedAt:    now,
-			},
-			{
-				Topic:        "ia",
-				SourceKind:   "grounding",
-				SourceName:   "example.org",
-				URL:          "https://example.org/unused-source",
-				CanonicalURL: "https://example.org/unused-source",
-				Title:        "Bonus grounding source",
-				FetchedAt:    now,
-			},
-		},
+		RawCount:    2,
 		Stories: []StoryInput{
 			{
 				Topic:        "secu",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Faille critique NemesIIS",
-				Hook:         "Un ver exploite IIS.",
-				Summary:      "Résumé complet.",
-				WhyItMatters: "Patch urgent.",
+				Title:        "Critical NemesIIS vulnerability",
+				Hook:         "Active worm targeting IIS servers.",
+				Summary:      "Full technical summary.",
+				WhyItMatters: "Immediate patch required.",
 				Sources:      []Source{{Title: "aviatrix.ai", URL: "https://aviatrix.ai/nemesiis", Domain: "aviatrix.ai"}},
-				RawURLs:      []string{"https://aviatrix.ai/nemesiis"},
 				Tags:         []string{"cve", "iis"},
 			},
 		},
@@ -74,28 +54,17 @@ func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 		GeneratedAt: now.Add(time.Minute),
 		Status:      "ok",
 		ModelUsed:   "gemini-4-hydrogen",
-		RawItems: []RawItem{
-			{
-				Topic:        "secu",
-				SourceKind:   "grounding",
-				SourceName:   "aviatrix.ai",
-				URL:          "https://aviatrix.ai/nemesiis",
-				CanonicalURL: "https://aviatrix.ai/nemesiis",
-				Title:        "NemesIIS analysis updated",
-				FetchedAt:    now.Add(time.Minute),
-			},
-		},
+		RawCount:    1,
 		Stories: []StoryInput{
 			{
 				Topic:        "secu",
 				Importance:   "top",
 				Rank:         1,
-				Title:        "Faille critique NemesIIS (v2)",
-				Hook:         "Un ver exploite IIS.",
-				Summary:      "Résumé mis à jour.",
-				WhyItMatters: "Patch urgent.",
+				Title:        "Critical NemesIIS vulnerability (v2)",
+				Hook:         "Active worm targeting IIS servers.",
+				Summary:      "Updated summary.",
+				WhyItMatters: "Immediate patch required.",
 				Sources:      []Source{{Title: "aviatrix.ai", URL: "https://aviatrix.ai/nemesiis", Domain: "aviatrix.ai"}},
-				RawURLs:      []string{"https://aviatrix.ai/nemesiis"},
 				Tags:         []string{"cve"},
 			},
 		},
@@ -106,16 +75,17 @@ func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 	ed, stories, err := store.GetEditionByDate(ctx, "tech", "2026-12-15")
 	require.NoError(t, err)
 	assert.Equal(t, res1.EditionID, ed.ID)
+	assert.Equal(t, 1, ed.RawCount)
 	require.Len(t, stories, 1)
-	assert.Equal(t, "Faille critique NemesIIS (v2)", stories[0].Title)
-	require.Len(t, stories[0].RawItemIDs, 1)
-	assert.Positive(t, stories[0].RawItemIDs[0])
+	assert.Equal(t, "Critical NemesIIS vulnerability (v2)", stories[0].Title)
+	require.Len(t, stories[0].Sources, 1)
+	assert.Equal(t, "https://aviatrix.ai/nemesiis", stories[0].Sources[0].URL)
 
 	// Recent titles for next day should include 2026-12-15.
 	recent, err := store.RecentStoryTitles(ctx, "tech", "2026-12-16", 3)
 	require.NoError(t, err)
 	require.Len(t, recent, 1)
-	assert.Equal(t, "Faille critique NemesIIS (v2)", recent[0].Title)
+	assert.Equal(t, "Critical NemesIIS vulnerability (v2)", recent[0].Title)
 
 	// Run log round-trip.
 	logID, err := store.InsertRunLog(ctx, RunLog{

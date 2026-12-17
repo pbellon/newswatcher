@@ -34,6 +34,8 @@
             src = lib.fileset.toSource {
               root = ./web;
               fileset = lib.fileset.unions [
+                ./web/.oxfmtrc.json
+                ./web/.oxlintrc.json
                 ./web/index.html
                 ./web/package.json
                 ./web/package-lock.json
@@ -41,9 +43,23 @@
                 ./web/src
                 ./web/tsconfig.json
                 ./web/vite.config.ts
+                ./web/vitest.config.ts
               ];
             };
-            npmDepsHash = "sha256-uBC3UKXLNXqnJhmV3Odgd4LPZSIA1EswhtxWmbZGA0g=";
+            npmDepsHash = "sha256-xaj8ee1YJUdLyha29Si/avhR9tSb26jrgPhv3ips9qY=";
+            nativeBuildInputs = [
+              pkgs.oxfmt
+              pkgs.oxlint
+            ];
+            doCheck = true;
+            checkPhase = ''
+              runHook preCheck
+              npm run typecheck
+              npm run lint
+              npm run format:check
+              npm test
+              runHook postCheck
+            '';
             installPhase = ''
               runHook preInstall
               cp -r dist "$out"
@@ -111,6 +127,8 @@
               pkgs.go
               pkgs.gopls
               pkgs.nodejs
+              pkgs.oxfmt
+              pkgs.oxlint
               pkgs.sqlite
             ];
           };

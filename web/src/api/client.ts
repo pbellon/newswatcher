@@ -1,31 +1,36 @@
-// Client typé minimal pour l'API JSON Go. Pas de BFF : le front parle à `/api/*`.
+// Minimal typed client for the Go JSON API (`/api/*`).
 
 import type {
   EditionDetail,
-  Importance,
   EditionsResponse,
-  ItemsResponse,
+  Importance,
   MarkReadResponse,
   Meta,
   RunsResponse,
   Status,
   StoriesResponse,
-  StoryDetail,
-  StoryStatePatch,
   Story,
+  StoryStatePatch,
 } from "./types";
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly code: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 
   get isNotFound(): boolean {
-    return this.status === 404;
+    return (
+      this.status === 404 ||
+      this.code === "edition_not_found" ||
+      this.code === "story_not_found" ||
+      this.code === "not_found"
+    );
   }
 }
 
@@ -63,7 +68,7 @@ async function request<T>(
     res = await fetch(buildUrl(path, options.query), init);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new ApiError(0, "Serveur injoignable. Vérifie que Newswatcher tourne et que le réseau est disponible.");
+    throw new ApiError(0, "network_unreachable", "Server unreachable.");
   }
 
   const text = await res.text();
@@ -77,15 +82,36 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const body = (data && typeof data === "object" ? data : {}) as { error?: unknown; message?: unknown };
+    const body = (data && typeof data === "object" ? data : {}) as {
+      code?: unknown;
+      error?: unknown;
+      message?: unknown;
+    };
+    const code =
+      typeof body.code === "string" && body.code ? body.code : res.status === 404 ? "not_found" : "unexpected";
     const message =
       (typeof body.error === "string" && body.error) ||
       (typeof body.message === "string" && body.message) ||
-      `Erreur ${res.status}${res.statusText ? ` — ${res.statusText}` : ""}`;
-    throw new ApiError(res.status, message);
+      `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""}`;
+    throw new ApiError(res.status, code, message);
   }
 
   return data as T;
+}
+
+export interface StoriesQueryParams {
+  domain: string;
+  saved?: boolean;
+  viewed?: boolean;
+  topic?: string;
+  importance?: Importance | "";
+  /** Inclusive edition date bounds (`YYYY-MM-DD`). */
+  from?: string;
+  to?: string;
+  /** Case-insensitive search across title, hook, summary, why_it_matters, tags, and sources. */
+  q?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export const api = {
@@ -106,49 +132,14 @@ export const api = {
   markEditionRead: (id: number, read = true) =>
     request<MarkReadResponse>("POST", `/api/editions/${id}/read`, { body: { read } }),
 
-  story: (id: number, signal?: AbortSignal) => request<StoryDetail>("GET", `/api/stories/${id}`, { signal }),
+  story: (id: number, signal?: AbortSignal) => request<{ story: Story }>("GET", `/api/stories/${id}`, { signal }),
 
-  stories: (
-    query: {
-      domain: string;
-      saved?: boolean;
-      viewed?: boolean;
-      topic?: string;
-      importance?: Importance | "";
-      /** Bornes sur la date d'édition (YYYY-MM-DD, incluses). */
-      from?: string;
-      to?: string;
-      /** Recherche dans titre, accroche, résumé, « pourquoi », tags et sources. */
-      q?: string;
-      limit?: number;
-      offset?: number;
-    },
-    signal?: AbortSignal,
-  ) => request<StoriesResponse>("GET", "/api/stories", { query, signal }),
+  stories: (query: StoriesQueryParams, signal?: AbortSignal) =>
+    request<StoriesResponse>("GET", "/api/stories", { query: { ...query }, signal }),
 
   patchStory: (id: number, patch: StoryStatePatch) =>
     request<{ story: Story }>("PATCH", `/api/stories/${id}/state`, { body: patch }),
 
-  items: (
-    query: {
-      domain: string;
-      topic?: string;
-      source?: string;
-      q?: string;
-      from?: string;
-      to?: string;
-      limit?: number;
-      offset?: number;
-    },
-    signal?: AbortSignal,
-  ) => request<ItemsResponse>("GET", "/api/items", { query, signal }),
-
   runs: (domain: string, limit = 30, signal?: AbortSignal) =>
     request<RunsResponse>("GET", "/api/runs", { query: { domain, limit }, signal }),
 };
-
-export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
-  if (err instanceof Error) return err.message;
-  return "Erreur inattendue.";
-}

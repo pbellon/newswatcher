@@ -1,6 +1,6 @@
-// Copie presse-papiers robuste : l'API Clipboard n'existe qu'en contexte
-// sécurisé (HTTPS / localhost). Sur un serveur LAN en HTTP (sans HTTPS), on
-// retombe sur un <textarea> + execCommand("copy").
+// Robust clipboard helper: `navigator.clipboard` is unavailable in non-secure
+// contexts (plain HTTP on LAN/Tailscale), so fall back to `<textarea>` +
+// `document.execCommand("copy")`.
 
 export async function copyText(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
@@ -8,7 +8,7 @@ export async function copyText(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // On tente le repli ci-dessous.
+      // Fall through to the legacy path below.
     }
   }
   return legacyCopy(text);

@@ -63,18 +63,6 @@ type StoryStatePatch struct {
 	FeedbackReason *string
 }
 
-// RawItemFilter controls filtering and pagination for ListRawItems.
-type RawItemFilter struct {
-	Domain string
-	Topic  string
-	Source string
-	Query  string
-	From   string
-	To     string
-	Limit  int
-	Offset int
-}
-
 // ListEditions returns editions for a domain ordered by date DESC with story/unread counts.
 func (s *Store) ListEditions(ctx context.Context, domain string, limit int) ([]EditionSummary, error) {
 	if limit <= 0 {
@@ -253,13 +241,13 @@ func (s *Store) SetEditionRead(ctx context.Context, editionID int64, read bool, 
 	}, nil
 }
 
-// GetStoryByID returns a single story (with edition_date) and its linked raw_items.
+// GetStoryByID returns a single story (with edition_date).
 // Returns ErrNotFound if storyID does not exist.
-func (s *Store) GetStoryByID(ctx context.Context, storyID int64) (*Story, []RawItem, error) {
+func (s *Store) GetStoryByID(ctx context.Context, storyID int64) (*Story, error) {
 	row := s.sql.QueryRowContext(ctx, `
 		SELECT st.id, st.edition_id, e.date, st.domain, st.topic, st.importance, st.rank,
 		       st.title, st.hook, st.summary, st.why_it_matters,
-		       st.sources_json, st.raw_item_ids_json, st.tags_json,
+		       st.sources_json, st.tags_json,
 		       st.first_viewed_at, st.last_viewed_at, st.read_at, st.dismissed_at, st.saved_at,
 		       st.feedback, st.feedback_reason
 		FROM stories st
@@ -269,61 +257,10 @@ func (s *Store) GetStoryByID(ctx context.Context, storyID int64) (*Story, []RawI
 
 	st, err := scanStoryWithDate(row)
 	if err != nil {
-		return nil, nil, err
-	}
-
-	rawItems, err := s.getRawItemsByIDs(ctx, st.RawItemIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &st, rawItems, nil
-}
-
-func (s *Store) getRawItemsByIDs(ctx context.Context, ids []int64) ([]RawItem, error) {
-	if len(ids) == 0 {
-		return make([]RawItem, 0), nil
-	}
-
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args[i] = id
-	}
-
-	query := fmt.Sprintf(`
-		SELECT id, domain, topic, source_kind, source_name, url, canonical_url,
-		       guid, title, excerpt, published_at, fetched_at, edition_id
-		FROM raw_items
-		WHERE id IN (%s)
-	`, strings.Join(placeholders, ","))
-
-	rows, err := s.sql.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query raw_items by ids: %w", err)
-	}
-	defer rows.Close()
-
-	byID := make(map[int64]RawItem, len(ids))
-	for rows.Next() {
-		item, err := scanRawItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		byID[item.ID] = item
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	out := make([]RawItem, 0, len(byID))
-	for _, id := range ids {
-		if item, ok := byID[id]; ok {
-			out = append(out, item)
-		}
-	}
-	return out, nil
+	return &st, nil
 }
 
 // ListStories queries stories across editions with optional saved/viewed/topic/search filters.
@@ -391,7 +328,7 @@ func (s *Store) ListStories(ctx context.Context, filter StoryFilter) ([]Story, i
 	selectQuery := fmt.Sprintf(`
 		SELECT st.id, st.edition_id, e.date, st.domain, st.topic, st.importance, st.rank,
 		       st.title, st.hook, st.summary, st.why_it_matters,
-		       st.sources_json, st.raw_item_ids_json, st.tags_json,
+		       st.sources_json, st.tags_json,
 		       st.first_viewed_at, st.last_viewed_at, st.read_at, st.dismissed_at, st.saved_at,
 		       st.feedback, st.feedback_reason
 		FROM stories st
@@ -537,7 +474,7 @@ func (s *Store) UpdateStoryState(ctx context.Context, storyID int64, patch Story
 	row := tx.QueryRowContext(ctx, `
 		SELECT st.id, st.edition_id, e.date, st.domain, st.topic, st.importance, st.rank,
 		       st.title, st.hook, st.summary, st.why_it_matters,
-		       st.sources_json, st.raw_item_ids_json, st.tags_json,
+		       st.sources_json, st.tags_json,
 		       st.first_viewed_at, st.last_viewed_at, st.read_at, st.dismissed_at, st.saved_at,
 		       st.feedback, st.feedback_reason
 		FROM stories st
@@ -556,123 +493,24 @@ func (s *Store) UpdateStoryState(ctx context.Context, storyID int64, patch Story
 	return &updated, nil
 }
 
-// ListRawItems lists raw_items for a domain with optional filters, total count, and distinct sources.
-func (s *Store) ListRawItems(ctx context.Context, filter RawItemFilter) ([]RawItem, int, []string, error) {
-	if filter.Limit <= 0 {
-		filter.Limit = 100
-	}
-	if filter.Offset < 0 {
-		filter.Offset = 0
-	}
-
-	where := []string{"domain = ?"}
-	args := []any{filter.Domain}
-
-	if t := strings.TrimSpace(filter.Topic); t != "" {
-		where = append(where, "topic = ?")
-		args = append(args, t)
-	}
-	if src := strings.TrimSpace(filter.Source); src != "" {
-		where = append(where, "source_name = ?")
-		args = append(args, src)
-	}
-	if q := strings.ToLower(strings.TrimSpace(filter.Query)); q != "" {
-		where = append(where, `(
-			instr(lower(title), ?) > 0
-			OR instr(lower(source_name), ?) > 0
-			OR instr(lower(canonical_url), ?) > 0
-			OR instr(lower(excerpt), ?) > 0
-		)`)
-		args = append(args, q, q, q, q)
-	}
-	if filter.From != "" {
-		where = append(where, "substr(fetched_at, 1, 10) >= ?")
-		args = append(args, filter.From)
-	}
-	if filter.To != "" {
-		where = append(where, "substr(fetched_at, 1, 10) <= ?")
-		args = append(args, filter.To)
-	}
-
-	whereSQL := strings.Join(where, " AND ")
-
-	var total int
-	if err := s.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM raw_items WHERE `+whereSQL, args...).Scan(&total); err != nil {
-		return nil, 0, nil, fmt.Errorf("count raw_items: %w", err)
-	}
-
-	selectQuery := fmt.Sprintf(`
-		SELECT id, domain, topic, source_kind, source_name, url, canonical_url,
-		       guid, title, excerpt, published_at, fetched_at, edition_id
-		FROM raw_items
-		WHERE %s
-		ORDER BY fetched_at DESC, id DESC
-		LIMIT ? OFFSET ?
-	`, whereSQL)
-	queryArgs := append(append([]any(nil), args...), filter.Limit, filter.Offset)
-
-	rows, err := s.sql.QueryContext(ctx, selectQuery, queryArgs...)
-	if err != nil {
-		return nil, 0, nil, fmt.Errorf("list raw_items: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]RawItem, 0)
-	for rows.Next() {
-		item, err := scanRawItem(rows)
-		if err != nil {
-			return nil, 0, nil, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, nil, err
-	}
-
-	srcRows, err := s.sql.QueryContext(ctx, `
-		SELECT DISTINCT source_name
-		FROM raw_items
-		WHERE domain = ? AND source_name != ''
-		ORDER BY source_name ASC
-	`, filter.Domain)
-	if err != nil {
-		return nil, 0, nil, fmt.Errorf("list available raw_item sources: %w", err)
-	}
-	defer srcRows.Close()
-
-	sources := make([]string, 0)
-	for srcRows.Next() {
-		var name string
-		if err := srcRows.Scan(&name); err != nil {
-			return nil, 0, nil, fmt.Errorf("scan available source: %w", err)
-		}
-		sources = append(sources, name)
-	}
-	if err := srcRows.Err(); err != nil {
-		return nil, 0, nil, err
-	}
-
-	return items, total, sources, nil
-}
-
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
 func scanStoryWithDate(sc rowScanner) (Story, error) {
 	var st Story
-	var sourcesJSON, rawIDsJSON, tagsJSON string
+	var sourcesJSON, tagsJSON string
 	var firstViewed, lastViewed, readAt, dismissedAt, savedAt, feedback, feedbackReason sql.NullString
 	if err := sc.Scan(
 		&st.ID, &st.EditionID, &st.EditionDate, &st.Domain, &st.Topic, &st.Importance, &st.Rank,
 		&st.Title, &st.Hook, &st.Summary, &st.WhyItMatters,
-		&sourcesJSON, &rawIDsJSON, &tagsJSON,
+		&sourcesJSON, &tagsJSON,
 		&firstViewed, &lastViewed, &readAt, &dismissedAt, &savedAt,
 		&feedback, &feedbackReason,
 	); err != nil {
 		return Story{}, err
 	}
-	if err := populateStoryJSONFields(&st, sourcesJSON, rawIDsJSON, tagsJSON); err != nil {
+	if err := populateStoryJSONFields(&st, sourcesJSON, tagsJSON); err != nil {
 		return Story{}, err
 	}
 	st.FirstViewedAt = parseNullTime(firstViewed)
@@ -691,18 +529,12 @@ func scanStoryWithDate(sc rowScanner) (Story, error) {
 	return st, nil
 }
 
-func populateStoryJSONFields(st *Story, sourcesJSON, rawIDsJSON, tagsJSON string) error {
+func populateStoryJSONFields(st *Story, sourcesJSON, tagsJSON string) error {
 	if err := json.Unmarshal([]byte(sourcesJSON), &st.Sources); err != nil {
 		return fmt.Errorf("unmarshal sources_json: %w", err)
 	}
 	if st.Sources == nil {
 		st.Sources = make([]Source, 0)
-	}
-	if err := json.Unmarshal([]byte(rawIDsJSON), &st.RawItemIDs); err != nil {
-		return fmt.Errorf("unmarshal raw_item_ids_json: %w", err)
-	}
-	if st.RawItemIDs == nil {
-		st.RawItemIDs = make([]int64, 0)
 	}
 	if err := json.Unmarshal([]byte(tagsJSON), &st.Tags); err != nil {
 		return fmt.Errorf("unmarshal tags_json: %w", err)
@@ -711,25 +543,4 @@ func populateStoryJSONFields(st *Story, sourcesJSON, rawIDsJSON, tagsJSON string
 		st.Tags = make([]string, 0)
 	}
 	return nil
-}
-
-func scanRawItem(sc rowScanner) (RawItem, error) {
-	var item RawItem
-	var pubAtStr sql.NullString
-	var fetchedAtStr string
-	var editionID sql.NullInt64
-	if err := sc.Scan(
-		&item.ID, &item.Domain, &item.Topic, &item.SourceKind, &item.SourceName,
-		&item.URL, &item.CanonicalURL, &item.GUID, &item.Title, &item.Excerpt,
-		&pubAtStr, &fetchedAtStr, &editionID,
-	); err != nil {
-		return RawItem{}, fmt.Errorf("scan raw_item: %w", err)
-	}
-	item.PublishedAt = parseNullTime(pubAtStr)
-	item.FetchedAt, _ = time.Parse(time.RFC3339, fetchedAtStr)
-	if editionID.Valid {
-		v := editionID.Int64
-		item.EditionID = &v
-	}
-	return item, nil
 }

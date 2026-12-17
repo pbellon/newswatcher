@@ -1,0 +1,254 @@
+{
+  "app": {
+    "brand": "Newswatcher",
+    "brandAria": "Newswatcher — briefing du jour",
+    "skipToContent": "Aller au contenu",
+    "loading": "Chargement…",
+    "close": "Fermer",
+    "retry": "Réessayer",
+    "reset": "Réinitialiser",
+    "clearFilters": "Effacer les filtres",
+    "loadMore": "Charger plus",
+    "progressCount": "{{shown}} sur {{total}}",
+    "theme": {
+      "toLight": "Passer au thème clair",
+      "toDark": "Passer au thème sombre",
+      "lightTitle": "Thème clair",
+      "darkTitle": "Thème sombre"
+    }
+  },
+  "nav": {
+    "primaryLabel": "Navigation principale",
+    "mobileLabel": "Navigation mobile",
+    "briefing": "Briefing",
+    "search": "Recherche",
+    "memory": "Mémoire",
+    "runs": "Runs",
+    "unreadBadge_one": "{{count}} non lu",
+    "unreadBadge_other": "{{count}} non lus"
+  },
+  "counts": {
+    "story_one": "{{count}} sujet",
+    "story_other": "{{count}} sujets",
+    "unread_one": "{{count}} non lu",
+    "unread_other": "{{count}} non lus",
+    "read_one": "{{count}} lu",
+    "read_other": "{{count}} lus",
+    "dismissed_one": "{{count}} ignoré",
+    "dismissed_other": "{{count}} ignorés"
+  },
+  "topics": {
+    "all": "Tous",
+    "filterLabel": "Filtrer par thème",
+    "short": {
+      "ia": "IA",
+      "dev": "Dev",
+      "secu": "Sécu"
+    }
+  },
+  "story": {
+    "readMore": "Lire la suite",
+    "collapse": "Replier",
+    "markRead": "Lu",
+    "markReadTitle": "Marquer comme lu",
+    "markUnreadTitle": "Marquer comme non lu",
+    "dismiss": "Ignorer",
+    "dismissTitle": "Ignorer ce sujet (sans le marquer lu)",
+    "undismissTitle": "Ne plus ignorer",
+    "restore": "Restaurer",
+    "restoreTitle": "Remettre ce sujet dans le briefing (non lu)",
+    "save": "À creuser",
+    "saveTitle": "Garder pour plus tard (« À creuser »)",
+    "unsaveTitle": "Retirer de « À creuser »",
+    "savedBadge": "À creuser",
+    "statusRead": "Lu",
+    "statusDismissed": "Ignoré",
+    "essentialBadge": "L'essentiel",
+    "essentialTitle": "Faisait partie de L'essentiel de son édition",
+    "whyItMatters": "Pourquoi ça compte",
+    "sources": "Sources",
+    "tags": "Tags",
+    "lastViewed": "Consulté pour la dernière fois le {{when}}",
+    "copyMarkdown": "Copier Markdown",
+    "copyMarkdownTitle": "Copier ce sujet en Markdown",
+    "copied": "Copié ✓",
+    "copyFailed": "Copie impossible",
+    "markdownWatchTag": "veille"
+  },
+  "briefing": {
+    "eyebrow": "Édition du matin",
+    "generatedAt": "Générée à {{time}}",
+    "allHandled": "Tout est traité",
+    "loading": "Chargement de l'édition…",
+    "loadErrorTitle": "Impossible de charger l'édition",
+    "markAllRead": "Tout marquer lu",
+    "restoreAll": "Tout restaurer",
+    "restoreAllTitle": "Remettre tous les sujets (lus et ignorés) dans le briefing",
+    "prevEdition": "Édition précédente",
+    "prevEditionDate": "Édition précédente ({{date}})",
+    "noPrevEdition": "Pas d'édition précédente",
+    "nextEdition": "Édition suivante",
+    "nextEditionDate": "Édition suivante ({{date}})",
+    "noNextEdition": "Pas d'édition suivante",
+    "selectEdition": "Choisir une édition",
+    "partialNotice": "Édition partielle : une partie de la collecte a échoué.",
+    "errorNotice": "Cette édition a rencontré une erreur lors de sa génération.",
+    "viewRuns": "Voir les runs",
+    "sections": {
+      "top": "L'essentiel",
+      "topHint": "Les sujets à ne pas manquer",
+      "standard": "À lire",
+      "brief": "En bref",
+      "briefHint": "Cliquer sur un titre pour déplier",
+      "handled": "Déjà lu ou ignoré"
+    },
+    "filterEmpty": "Plus rien à lire pour ce thème dans cette édition.",
+    "showAllTopics": "Afficher tous les thèmes",
+    "done": {
+      "title": "Tout est traité pour aujourd'hui",
+      "body_one": "{{count}} sujet parcouru. Envie de prolonger ? <0>Rechercher dans les archives</0>, ou retrouve tes sujets gardés dans la <1>Mémoire</1>.",
+      "body_other": "{{count}} sujets parcourus. Envie de prolonger ? <0>Rechercher dans les archives</0>, ou retrouve tes sujets gardés dans la <1>Mémoire</1>."
+    },
+    "endNote": "Fin de l'édition.",
+    "searchArchives": "Rechercher dans les archives",
+    "empty": {
+      "noEditionsTitle": "Aucune édition pour l'instant",
+      "noEditionsBody": "Le premier briefing apparaîtra ici après le prochain run quotidien. Pour en générer un tout de suite, lance <0>newswatcher run</0> sur le serveur.",
+      "missingDateTitle": "Pas d'édition le {{date}}",
+      "missingDateBody": "Aucun briefing n'a été généré pour cette date.",
+      "backToLatest": "Revenir à la dernière édition",
+      "noStoriesTitle": "Édition vide",
+      "noStoriesBody": "Le run de ce jour n'a produit aucun sujet."
+    },
+    "toasts": {
+      "markedRead": "Lu : « {{title}} »",
+      "dismissed": "Ignoré : « {{title}} »",
+      "undo": "Annuler",
+      "editionRead": "Édition marquée comme lue.",
+      "editionRestored": "Édition remise à lire."
+    }
+  },
+  "explore": {
+    "eyebrow": "Archives",
+    "title": "Recherche dans la veille",
+    "subtitle": "Tous les sujets des éditions passées, cherchables par titre, résumé, tag ou site source. Pour retrouver une actu, la relire ou la garder pour plus tard.",
+    "searchLabel": "Rechercher dans les archives",
+    "searchPlaceholder": "Rechercher un sujet, un tag, un site source…",
+    "importanceGroup": "Filtrer par rubrique",
+    "importance": {
+      "all": "Toutes",
+      "top": "L'essentiel",
+      "standard": "À lire",
+      "brief": "En bref"
+    },
+    "periodGroup": "Période",
+    "from": "Du",
+    "to": "Au",
+    "loading": "Recherche en cours…",
+    "loadErrorTitle": "Impossible de charger les archives",
+    "unknownDate": "Date inconnue",
+    "viewEdition": "Voir l'édition",
+    "empty": {
+      "noResultsTitle": "Aucun sujet trouvé",
+      "noResultsBody": "Rien ne correspond à cette recherche. Essaie un autre mot-clé, un site source, ou élargis la période.",
+      "noArchiveTitle": "Les archives sont vides",
+      "noArchiveBody": "Les sujets apparaîtront ici dès la première édition générée."
+    }
+  },
+  "memory": {
+    "eyebrow": "Mémoire",
+    "title": "Ce que tu as gardé",
+    "subtitle": "Retrouver un sujet repéré, le reprendre dans tes notes, ou l'approfondir pour écrire.",
+    "tabsLabel": "Vues mémoire",
+    "tabs": {
+      "saved": "À creuser",
+      "savedHint": "Les sujets mis de côté pour approfondir, écrire ou partager.",
+      "viewed": "Déjà consultés",
+      "viewedHint": "Tout ce que tu as déplié, du plus récent au plus ancien."
+    },
+    "searchLabel": "Rechercher dans la mémoire",
+    "searchPlaceholder": "Rechercher un sujet, un tag…",
+    "copyAll": "Tout copier ({{count}})",
+    "copyAllTitle": "Copier tous les sujets affichés en Markdown",
+    "loadErrorTitle": "Impossible de charger la mémoire",
+    "empty": {
+      "noResultsTitle": "Aucun résultat",
+      "noResultsBody": "Rien ne correspond à cette recherche dans « {{tab}} ».",
+      "savedTitle": "Rien à creuser pour l'instant",
+      "savedBody": "Dans le briefing, utilise <0>À creuser</0> sur un sujet pour le retrouver ici et le copier en Markdown vers tes notes.",
+      "viewedTitle": "Aucun sujet consulté",
+      "viewedBody": "Les sujets que tu déplies dans le briefing apparaîtront ici automatiquement."
+    }
+  },
+  "runs": {
+    "eyebrow": "Santé",
+    "title": "Runs de collecte",
+    "subtitle": "Le run quotidien tourne automatiquement ({{timeZone}}). Un coup d'œil suffit pour vérifier que tout s'est bien passé.",
+    "refresh": "Actualiser",
+    "loading": "Chargement des runs…",
+    "loadErrorTitle": "Impossible de charger les runs",
+    "empty": {
+      "title": "Aucun run enregistré",
+      "body": "Le premier run apparaîtra ici à l'heure prévue, ou dès que tu lances <0>newswatcher run</0> à la main."
+    },
+    "missingToday": "Aucun run aujourd'hui pour l'instant : le timer quotidien n'a peut-être pas tourné.",
+    "latest": {
+      "heading": "Dernier run",
+      "duration": "Durée",
+      "stories": "Sujets créés",
+      "sources": "Sources collectées",
+      "searches": "Recherches web",
+      "tokens": "Tokens",
+      "model": "Modèle :",
+      "tokenBreakdown": "Prompt : {{prompt}} · Réponse : {{candidate}} · Raisonnement : {{thought}}"
+    },
+    "history": {
+      "heading": "Historique"
+    },
+    "table": {
+      "started": "Démarré",
+      "status": "Statut",
+      "duration": "Durée",
+      "stories": "Sujets",
+      "sources": "Sources",
+      "model": "Modèle",
+      "tokens": "Tokens",
+      "searches": "Recherches",
+      "details": "Détails",
+      "errorButton": "Erreur"
+    },
+    "status": {
+      "ok": "OK",
+      "partial": "Partiel",
+      "error": "Erreur",
+      "running": "En cours"
+    }
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "body": "Cette adresse ne correspond à aucune vue de Newswatcher.",
+    "backHome": "Revenir au briefing"
+  },
+  "errors": {
+    "defaultTitle": "Impossible de charger les données",
+    "mutationReverted": "Modification annulée : {{reason}}",
+    "editionUpdateFailed": "Impossible de mettre à jour l'édition : {{reason}}",
+    "loadMoreFailed": "Chargement impossible : {{reason}}",
+    "clipboardDenied": "Copie impossible : le navigateur a refusé l'accès au presse-papiers.",
+    "codes": {
+      "method_not_allowed": "Méthode non autorisée par le serveur.",
+      "not_found": "Ressource introuvable.",
+      "invalid_domain": "Domaine de veille inconnu.",
+      "invalid_date": "Paramètre de date invalide.",
+      "invalid_id": "Identifiant invalide.",
+      "invalid_query": "Paramètres de filtre invalides.",
+      "invalid_json": "Requête JSON invalide.",
+      "invalid_patch": "Mise à jour d'état invalide.",
+      "edition_not_found": "Aucune édition trouvée.",
+      "story_not_found": "Ce sujet est introuvable.",
+      "internal_error": "Erreur interne du serveur.",
+      "network_unreachable": "Serveur injoignable. Vérifie que Newswatcher tourne et que le réseau est disponible.",
+      "unexpected": "Erreur inattendue."
+    }
+  }
+}

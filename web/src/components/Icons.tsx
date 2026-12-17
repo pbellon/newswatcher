@@ -1,4 +1,4 @@
-// Icônes SVG inline (aucune dépendance, héritent de currentColor).
+// Inline SVG icons (zero external dependencies; inherit currentColor).
 import type { ReactNode, SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
@@ -28,13 +28,6 @@ export const IconBriefing = (p: IconProps) => (
     <path d="M4 5h12a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2z" />
     <path d="M18 9h2v8a2 2 0 0 1-2 2" />
     <path d="M8 9h6M8 13h6M8 17h3" />
-  </Base>
-);
-
-export const IconSources = (p: IconProps) => (
-  <Base {...p}>
-    <path d="M5 12a7 7 0 0 1 7 7M5 5a14 14 0 0 1 14 14" />
-    <circle cx="6" cy="18" r="1.25" fill="currentColor" stroke="none" />
   </Base>
 );
 

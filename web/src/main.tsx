@@ -6,7 +6,7 @@ import "./styles/reset.css";
 import "./styles/global.css";
 
 const root = document.getElementById("root");
-if (!root) throw new Error("Élément #root introuvable");
+if (!root) throw new Error("Missing #root element");
 
 createRoot(root).render(
   <StrictMode>

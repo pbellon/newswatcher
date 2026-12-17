@@ -20,11 +20,11 @@ func TestStripJSONCPreservesURLsAndRemovesCommentsAndTrailingCommas(t *testing.T
 		   comment */
 		"domains": {
 			"tech": {
-				"name": "Veille Tech https://example.com//path",
+				"name": "Tech Briefing https://example.com//path",
 				"topics": [
 					{
 						"id": "ia",
-						"name": "IA /* not a comment */",
+						"name": "AI /* not a comment */",
 						"description": "Tests",
 					},
 				],
@@ -35,12 +35,14 @@ func TestStripJSONCPreservesURLsAndRemovesCommentsAndTrailingCommas(t *testing.T
 	cfg, err := Parse([]byte(input))
 	require.NoError(t, err)
 
-	dom, ok := cfg.Domains["tech"]
-	require.True(t, ok, "expected tech domain")
-	assert.Equal(t, "Veille Tech https://example.com//path", dom.Name)
+	id, dom, err := cfg.Domain("")
+	require.NoError(t, err)
+	assert.Equal(t, "tech", id)
+	assert.Equal(t, "en", dom.Language, "expected default domain language to be en")
+	assert.Equal(t, "Tech Briefing https://example.com//path", dom.Name)
 	require.Len(t, dom.Topics, 1)
-	assert.Equal(t, "IA /* not a comment */", dom.Topics[0].Name)
-	assert.Equal(t, "Europe/Paris", cfg.Pipeline.Timezone)
+	assert.Equal(t, "AI /* not a comment */", dom.Topics[0].Name)
+	assert.Equal(t, "UTC", cfg.Pipeline.Timezone)
 	assert.Equal(t, "gemini-4-hydrogen", cfg.EffectiveSynthesisModel())
 }
 
@@ -52,6 +54,8 @@ func TestLoadRepoConfigAndProfile(t *testing.T) {
 	id, dom, err := cfg.Domain("")
 	require.NoError(t, err)
 	assert.Equal(t, "tech", id)
+	assert.Equal(t, "en", dom.Language)
+	assert.Equal(t, "UTC", cfg.Pipeline.Timezone)
 	assert.Len(t, dom.Topics, 3)
 
 	profilePath := filepath.Join("..", "..", "config", "profile.md")
@@ -64,7 +68,7 @@ func TestValidateRejectsUnknownFieldsAndMissingDefaultDomain(t *testing.T) {
 	_, err := Parse([]byte(`{
 		"default_domain": "missing",
 		"llm": {"model": "gemini-4-hydrogen"},
-		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "IA"}]}}
+		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "AI"}]}}
 	}`))
 	assert.Error(t, err, "expected error for unknown default_domain")
 
@@ -72,7 +76,7 @@ func TestValidateRejectsUnknownFieldsAndMissingDefaultDomain(t *testing.T) {
 		"default_domain": "tech",
 		"unknown_key": true,
 		"llm": {"model": "gemini-4-hydrogen"},
-		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "IA"}]}}
+		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "AI"}]}}
 	}`))
 	assert.Error(t, err, "expected error for unknown_key")
 }

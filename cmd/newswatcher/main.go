@@ -254,9 +254,9 @@ func printRunSummary(res *pipeline.RunResult) {
 		key   string
 		label string
 	}{
-		{"top", "L'essentiel (Top)"},
-		{"standard", "À lire (Standard)"},
-		{"brief", "En bref (Brief)"},
+		{"top", "Top Stories"},
+		{"standard", "Standard"},
+		{"brief", "Brief"},
 	} {
 		printedHeader := false
 		for _, st := range res.Stories {

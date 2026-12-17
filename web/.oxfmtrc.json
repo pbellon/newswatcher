@@ -1,0 +1,6 @@
+{
+  "printWidth": 120,
+  "semi": true,
+  "singleQuote": false,
+  "ignorePatterns": ["dist", "node_modules", "coverage", "package-lock.json"]
+}

@@ -65,6 +65,12 @@
   padding-top: var(--space-5);
 }
 
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .hint {
   color: var(--text-muted);
   font-size: var(--text-sm);
@@ -116,6 +122,11 @@
   border-color: transparent;
 }
 
+.batchBar {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .copyAll {
   margin-left: auto;
 }
@@ -124,11 +135,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  transition: opacity var(--duration) ease;
-}
-
-.stale {
-  opacity: 0.55;
 }
 
 .more {

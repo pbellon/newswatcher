@@ -1,28 +1,29 @@
 /*
- * Newswatcher — design tokens.
- * Sombre : encre / ardoise chaude, harmonisé avec Catppuccin Mocha.
- * Clair : papier chaud, harmonisé avec Catppuccin Latte.
- * Toutes les couleurs passent par des variables : le thème est piloté par
- * l'attribut `data-theme` sur <html> (persisté dans localStorage).
+ * Newswatcher design tokens.
+ * Dark: warm ink-slate aligned with Catppuccin Mocha.
+ * Light: warm paper aligned with Catppuccin Latte.
+ * All colors flow through CSS custom properties driven by `data-theme` on <html>
+ * and persisted in localStorage.
  */
 
 :root {
-  /* Typographie — piles système, aucune police distante (LAN / Tailscale). */
-  --font-serif: "Newsreader", "Source Serif 4", "Source Serif Pro", "Iowan Old Style",
-    "Charter", "Bitstream Charter", "Sitka Text", Cambria, "Noto Serif", "DejaVu Serif",
-    Georgia, serif;
-  --font-sans: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", "Noto Sans",
-    "Cantarell", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", "Iosevka", ui-monospace, "SFMono-Regular",
-    "DejaVu Sans Mono", Menlo, monospace;
+  /* Typography — system font stacks only, no remote CDN fonts (LAN / Tailscale). */
+  --font-serif:
+    "Newsreader", "Source Serif 4", "Source Serif Pro", "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text",
+    Cambria, "Noto Serif", "DejaVu Serif", Georgia, serif;
+  --font-sans:
+    "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Cantarell", "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono", "Fira Code", "Iosevka", ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", Menlo, monospace;
 
-  --text-2xs: 0.6875rem; /* 11 */
-  --text-xs: 0.75rem; /* 12 */
-  --text-sm: 0.8125rem; /* 13 */
-  --text-base: 0.9375rem; /* 15 */
-  --text-md: 1.0625rem; /* 17 */
-  --text-lg: 1.25rem; /* 20 */
-  --text-xl: 1.5rem; /* 24 */
+  --text-2xs: 0.6875rem; /* 11px */
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-base: 0.9375rem; /* 15px */
+  --text-md: 1.0625rem; /* 17px */
+  --text-lg: 1.25rem; /* 20px */
+  --text-xl: 1.5rem; /* 24px */
   --text-2xl: clamp(1.625rem, 1.2rem + 1.6vw, 2.125rem);
   --text-3xl: clamp(1.875rem, 1.3rem + 2.4vw, 2.75rem);
 
@@ -33,7 +34,7 @@
 
   --tracking-caps: 0.08em;
 
-  /* Espacements (échelle 4px) */
+  /* Spacing (4px scale) */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -45,14 +46,14 @@
   --space-12: 3rem;
   --space-16: 4rem;
 
-  /* Mise en page */
+  /* Layout */
   --content-width: 46rem;
   --wide-width: 72rem;
   --header-height: 3.5rem;
   --bottom-nav-height: 3.75rem;
   --gutter: clamp(1rem, 0.6rem + 2vw, 2rem);
 
-  /* Rayons, bordures, ombres */
+  /* Radii, borders, shadows */
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -60,14 +61,14 @@
   --radius-pill: 999px;
   --hairline: 1px solid var(--border);
 
-  /* Animations */
+  /* Motion */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --duration-fast: 120ms;
   --duration: 220ms;
   --duration-slow: 320ms;
 }
 
-/* ---------- Thème sombre (par défaut) ---------- */
+/* ---------- Dark theme (default) ---------- */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -88,7 +89,7 @@
   --text-faint: #6c7086;
   --text-inverse: #1e1e2e;
 
-  --accent: #f5c2a1; /* pêche adoucie — accent éditorial */
+  --accent: #f5c2a1; /* muted peach — editorial accent */
   --accent-strong: #fab387;
   --accent-soft: rgba(250, 179, 135, 0.12);
   --link: #a9c5fb;
@@ -103,7 +104,7 @@
   --danger: #f38ba8;
   --danger-soft: rgba(243, 139, 168, 0.12);
 
-  /* Thèmes éditoriaux */
+  /* Editorial topics */
   --topic-ia: #cba6f7;
   --topic-ia-soft: rgba(203, 166, 247, 0.13);
   --topic-dev: #89dceb;
@@ -127,7 +128,7 @@
   --nav-bg: rgba(24, 24, 37, 0.96);
 }
 
-/* ---------- Thème clair ---------- */
+/* ---------- Light theme ---------- */
 :root[data-theme="light"] {
   color-scheme: light;
 

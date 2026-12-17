@@ -22,6 +22,7 @@ const maxJSONBodyBytes = 1 << 20 // 1 MiB
 
 type metaResponse struct {
 	DefaultDomain string           `json:"default_domain"`
+	Timezone      string           `json:"timezone"`
 	Domains       []metaDomainItem `json:"domains"`
 }
 
@@ -58,8 +59,7 @@ type editionsListResponse struct {
 }
 
 type storyDetailResponse struct {
-	Story    *db.Story    `json:"story"`
-	RawItems []db.RawItem `json:"raw_items"`
+	Story *db.Story `json:"story"`
 }
 
 type storiesListResponse struct {
@@ -69,12 +69,6 @@ type storiesListResponse struct {
 
 type storyPatchResponse struct {
 	Story *db.Story `json:"story"`
-}
-
-type itemsListResponse struct {
-	Items            []db.RawItem `json:"items"`
-	Total            int          `json:"total"`
-	AvailableSources []string     `json:"available_sources"`
 }
 
 type runTokenUsage struct {
@@ -106,7 +100,7 @@ type runsListResponse struct {
 // --- Handlers ---
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotFound, "not found")
+	writeError(w, http.StatusNotFound, "not_found", "not found")
 }
 
 // 1. GET /api/meta
@@ -122,7 +116,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		dom := s.cfg.Domains[id]
 		lang := dom.Language
 		if lang == "" {
-			lang = "fr"
+			lang = "en"
 		}
 		topics := make([]config.TopicConfig, len(dom.Topics))
 		copy(topics, dom.Topics)
@@ -134,8 +128,14 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	tz := s.cfg.Pipeline.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+
 	writeJSON(w, http.StatusOK, metaResponse{
 		DefaultDomain: s.cfg.DefaultDomain,
+		Timezone:      tz,
 		Domains:       domains,
 	})
 }
@@ -144,7 +144,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	domainID, domCfg, err := s.cfg.Domain(strings.TrimSpace(r.URL.Query().Get("domain")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
 	}
 
@@ -165,7 +165,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.logger.Error("get latest edition for status failed", "domain", domainID, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to load status")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load status")
 		return
 	}
 
@@ -220,19 +220,19 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListEditions(w http.ResponseWriter, r *http.Request) {
 	domainID, _, err := s.cfg.Domain(strings.TrimSpace(r.URL.Query().Get("domain")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
 	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 30, 100)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
 
 	editions, err := s.store.ListEditions(r.Context(), domainID, limit)
 	if err != nil {
 		s.logger.Error("list editions failed", "domain", domainID, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to list editions")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list editions")
 		return
 	}
 	writeJSON(w, http.StatusOK, editionsListResponse{Editions: editions})
@@ -242,18 +242,18 @@ func (s *Server) handleListEditions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLatestEdition(w http.ResponseWriter, r *http.Request) {
 	domainID, _, err := s.cfg.Domain(strings.TrimSpace(r.URL.Query().Get("domain")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
 	}
 
 	detail, err := s.store.GetLatestEdition(r.Context(), domainID)
 	if errors.Is(err, db.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "no edition found")
+		writeError(w, http.StatusNotFound, "edition_not_found", "no edition found")
 		return
 	}
 	if err != nil {
 		s.logger.Error("get latest edition failed", "domain", domainID, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to load edition")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load edition")
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -263,23 +263,23 @@ func (s *Server) handleLatestEdition(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleEditionByDate(w http.ResponseWriter, r *http.Request) {
 	domainID, _, err := s.cfg.Domain(strings.TrimSpace(r.URL.Query().Get("domain")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
 	}
 	date := r.PathValue("date")
 	if !isValidDate(date) {
-		writeError(w, http.StatusBadRequest, "invalid date format, expected YYYY-MM-DD")
+		writeError(w, http.StatusBadRequest, "invalid_date", "invalid date format, expected YYYY-MM-DD")
 		return
 	}
 
 	detail, err := s.store.GetEditionDetailByDate(r.Context(), domainID, date)
 	if errors.Is(err, db.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "edition not found")
+		writeError(w, http.StatusNotFound, "edition_not_found", "edition not found")
 		return
 	}
 	if err != nil {
 		s.logger.Error("get edition by date failed", "domain", domainID, "date", date, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to load edition")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load edition")
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -289,18 +289,18 @@ func (s *Server) handleEditionByDate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleEditionRead(w http.ResponseWriter, r *http.Request) {
 	id, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid edition id")
+		writeError(w, http.StatusBadRequest, "invalid_id", "invalid edition id")
 		return
 	}
 
 	readVal := true
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBodyBytes+1))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read request body")
+		writeError(w, http.StatusBadRequest, "invalid_json", "failed to read request body")
 		return
 	}
 	if len(rawBody) > maxJSONBodyBytes {
-		writeError(w, http.StatusBadRequest, "request body too large")
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body too large")
 		return
 	}
 	if len(bytes.TrimSpace(rawBody)) > 0 {
@@ -308,7 +308,7 @@ func (s *Server) handleEditionRead(w http.ResponseWriter, r *http.Request) {
 			Read *bool `json:"read"`
 		}
 		if err := decodeStrictJSON(rawBody, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+			writeError(w, http.StatusBadRequest, "invalid_json", "invalid JSON body: "+err.Error())
 			return
 		}
 		if body.Read != nil {
@@ -318,12 +318,12 @@ func (s *Server) handleEditionRead(w http.ResponseWriter, r *http.Request) {
 
 	res, err := s.store.SetEditionRead(r.Context(), id, readVal, s.now())
 	if errors.Is(err, db.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "edition not found")
+		writeError(w, http.StatusNotFound, "edition_not_found", "edition not found")
 		return
 	}
 	if err != nil {
 		s.logger.Error("set edition read failed", "edition_id", id, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to update edition read state")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to update edition read state")
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -333,24 +333,21 @@ func (s *Server) handleEditionRead(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStoryByID(w http.ResponseWriter, r *http.Request) {
 	id, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid story id")
+		writeError(w, http.StatusBadRequest, "invalid_id", "invalid story id")
 		return
 	}
 
-	story, rawItems, err := s.store.GetStoryByID(r.Context(), id)
+	story, err := s.store.GetStoryByID(r.Context(), id)
 	if errors.Is(err, db.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "story not found")
+		writeError(w, http.StatusNotFound, "story_not_found", "story not found")
 		return
 	}
 	if err != nil {
 		s.logger.Error("get story by id failed", "story_id", id, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to load story")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load story")
 		return
 	}
-	writeJSON(w, http.StatusOK, storyDetailResponse{
-		Story:    story,
-		RawItems: rawItems,
-	})
+	writeJSON(w, http.StatusOK, storyDetailResponse{Story: story})
 }
 
 // 7. GET /api/stories?domain=<opt>&saved=true&viewed=true&topic=<opt>&importance=<opt>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>&q=<opt>&limit=<50,200>&offset=<0>
@@ -358,17 +355,17 @@ func (s *Server) handleListStories(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	domainID, _, err := s.cfg.Domain(strings.TrimSpace(q.Get("domain")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
 	}
 	saved, err := parseBoolParam(q.Get("saved"), "saved")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
 	viewed, err := parseBoolParam(q.Get("viewed"), "viewed")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
 	importance := strings.TrimSpace(q.Get("importance"))
@@ -376,28 +373,28 @@ func (s *Server) handleListStories(w http.ResponseWriter, r *http.Request) {
 		switch importance {
 		case "top", "standard", "brief":
 		default:
-			writeError(w, http.StatusBadRequest, `invalid importance parameter, expected "top", "standard", or "brief"`)
+			writeError(w, http.StatusBadRequest, "invalid_query", `invalid importance parameter, expected "top", "standard", or "brief"`)
 			return
 		}
 	}
 	from := strings.TrimSpace(q.Get("from"))
 	if from != "" && !isValidDate(from) {
-		writeError(w, http.StatusBadRequest, "invalid from date, expected YYYY-MM-DD")
+		writeError(w, http.StatusBadRequest, "invalid_date", "invalid from date, expected YYYY-MM-DD")
 		return
 	}
 	to := strings.TrimSpace(q.Get("to"))
 	if to != "" && !isValidDate(to) {
-		writeError(w, http.StatusBadRequest, "invalid to date, expected YYYY-MM-DD")
+		writeError(w, http.StatusBadRequest, "invalid_date", "invalid to date, expected YYYY-MM-DD")
 		return
 	}
 	limit, err := parseLimit(q.Get("limit"), 50, 200)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
 	offset, err := parseOffset(q.Get("offset"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
 
@@ -415,7 +412,7 @@ func (s *Server) handleListStories(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.logger.Error("list stories failed", "domain", domainID, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to list stories")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list stories")
 		return
 	}
 	writeJSON(w, http.StatusOK, storiesListResponse{
@@ -428,21 +425,21 @@ func (s *Server) handleListStories(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePatchStoryState(w http.ResponseWriter, r *http.Request) {
 	id, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid story id")
+		writeError(w, http.StatusBadRequest, "invalid_id", "invalid story id")
 		return
 	}
 
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBodyBytes+1))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read request body")
+		writeError(w, http.StatusBadRequest, "invalid_json", "failed to read request body")
 		return
 	}
 	if len(rawBody) > maxJSONBodyBytes {
-		writeError(w, http.StatusBadRequest, "request body too large")
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body too large")
 		return
 	}
 	if len(bytes.TrimSpace(rawBody)) == 0 {
-		writeError(w, http.StatusBadRequest, "request body is required")
+		writeError(w, http.StatusBadRequest, "invalid_patch", "request body is required")
 		return
 	}
 
@@ -455,12 +452,12 @@ func (s *Server) handlePatchStoryState(w http.ResponseWriter, r *http.Request) {
 		FeedbackReason *string `json:"feedback_reason"`
 	}
 	if err := decodeStrictJSON(rawBody, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_json", "invalid JSON body: "+err.Error())
 		return
 	}
 
 	if body.Read != nil && *body.Read && body.Dismissed != nil && *body.Dismissed {
-		writeError(w, http.StatusBadRequest, "read and dismissed cannot both be true")
+		writeError(w, http.StatusBadRequest, "invalid_patch", "read and dismissed cannot both be true")
 		return
 	}
 
@@ -468,7 +465,7 @@ func (s *Server) handlePatchStoryState(w http.ResponseWriter, r *http.Request) {
 		switch *body.Feedback {
 		case "", "up", "down":
 		default:
-			writeError(w, http.StatusBadRequest, `invalid feedback value, expected "up", "down", or ""`)
+			writeError(w, http.StatusBadRequest, "invalid_patch", `invalid feedback value, expected "up", "down", or ""`)
 			return
 		}
 	}
@@ -482,85 +479,34 @@ func (s *Server) handlePatchStoryState(w http.ResponseWriter, r *http.Request) {
 		FeedbackReason: body.FeedbackReason,
 	}, s.now())
 	if errors.Is(err, db.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "story not found")
+		writeError(w, http.StatusNotFound, "story_not_found", "story not found")
 		return
 	}
 	if err != nil {
 		s.logger.Error("update story state failed", "story_id", id, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to update story state")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to update story state")
 		return
 	}
 	writeJSON(w, http.StatusOK, storyPatchResponse{Story: updated})
 }
 
-// 9. GET /api/items?domain=<opt>&topic=<opt>&source=<opt>&q=<opt>&from=<YYYY-MM-DD>&to=<YYYY-MM-DD>&limit=<100,500>&offset=<0>
-func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	domainID, _, err := s.cfg.Domain(strings.TrimSpace(q.Get("domain")))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	from := strings.TrimSpace(q.Get("from"))
-	if from != "" && !isValidDate(from) {
-		writeError(w, http.StatusBadRequest, "invalid from date, expected YYYY-MM-DD")
-		return
-	}
-	to := strings.TrimSpace(q.Get("to"))
-	if to != "" && !isValidDate(to) {
-		writeError(w, http.StatusBadRequest, "invalid to date, expected YYYY-MM-DD")
-		return
-	}
-	limit, err := parseLimit(q.Get("limit"), 100, 500)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	offset, err := parseOffset(q.Get("offset"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	items, total, sources, err := s.store.ListRawItems(r.Context(), db.RawItemFilter{
-		Domain: domainID,
-		Topic:  strings.TrimSpace(q.Get("topic")),
-		Source: strings.TrimSpace(q.Get("source")),
-		Query:  strings.TrimSpace(q.Get("q")),
-		From:   from,
-		To:     to,
-		Limit:  limit,
-		Offset: offset,
-	})
-	if err != nil {
-		s.logger.Error("list raw items failed", "domain", domainID, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to list items")
-		return
-	}
-	writeJSON(w, http.StatusOK, itemsListResponse{
-		Items:            items,
-		Total:            total,
-		AvailableSources: sources,
-	})
-}
-
-// 10. GET /api/runs?domain=<opt>&limit=<default 30, max 100>
+// 9. GET /api/runs?domain=<opt>&limit=<default 30, max 100>
 func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	domainID, _, err := s.cfg.Domain(strings.TrimSpace(r.URL.Query().Get("domain")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
 	}
 	limit, err := parseLimit(r.URL.Query().Get("limit"), 30, 100)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_query", err.Error())
 		return
 	}
 
 	logs, err := s.store.ListRunLogs(r.Context(), domainID, limit)
 	if err != nil {
 		s.logger.Error("list run logs failed", "domain", domainID, "err", err)
-		writeError(w, http.StatusInternalServerError, "failed to list runs")
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to list runs")
 		return
 	}
 
@@ -598,7 +544,7 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"failed to encode JSON response"}`))
+		_, _ = w.Write([]byte(`{"code":"internal_error","error":"failed to encode JSON response"}`))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -606,8 +552,11 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_, _ = w.Write(buf)
 }
 
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{
+		"code":  code,
+		"error": msg,
+	})
 }
 
 func decodeStrictJSON(raw []byte, dst any) error {

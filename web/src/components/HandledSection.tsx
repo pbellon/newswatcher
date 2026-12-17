@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
-import type { Story } from "../api/types";
+import { useTranslation } from "react-i18next";
+import type { Story, Topic } from "../api/types";
+import { findTopicName } from "../lib/stories";
 import { IconChevronDown } from "./Icons";
 import { StoryCard } from "./StoryCard";
 import type { StoryPatchFn } from "./StoryCard";
@@ -10,19 +12,30 @@ function handledAt(s: Story): number {
   return ts ? new Date(ts).getTime() : 0;
 }
 
+export interface HandledSectionProps {
+  stories: Story[];
+  topics: Topic[];
+  locale?: string;
+  timeZone?: string;
+  onPatch: StoryPatchFn;
+  onCopyError?: () => void;
+  defaultOpen?: boolean;
+}
+
 /**
- * « Déjà lu ou ignoré » : les sujets traités sortent du flux actif et se
- * rangent ici, repliés par défaut, du plus récemment traité au plus ancien.
+ * Collapsible "Read or dismissed" section at the bottom of the briefing.
+ * Collapsed by default; stories are ordered most recently handled first.
  */
 export function HandledSection({
   stories,
+  topics,
+  locale = "en-US",
+  timeZone = "UTC",
   onPatch,
+  onCopyError,
   defaultOpen = false,
-}: {
-  stories: Story[];
-  onPatch: StoryPatchFn;
-  defaultOpen?: boolean;
-}) {
+}: HandledSectionProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
   if (stories.length === 0) return null;
@@ -31,8 +44,8 @@ export function HandledSection({
   const readCount = stories.filter((s) => !!s.read_at).length;
   const dismissedCount = stories.filter((s) => !!s.dismissed_at).length;
   const summary = [
-    readCount > 0 ? `${readCount} lu${readCount > 1 ? "s" : ""}` : "",
-    dismissedCount > 0 ? `${dismissedCount} ignoré${dismissedCount > 1 ? "s" : ""}` : "",
+    readCount > 0 ? t("counts.read", { count: readCount }) : "",
+    dismissedCount > 0 ? t("counts.dismissed", { count: dismissedCount }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -40,9 +53,15 @@ export function HandledSection({
   return (
     <section className={`${styles.section} ${open ? styles.open : ""}`} aria-labelledby={`${panelId}-title`}>
       <h2 className={styles.heading} id={`${panelId}-title`}>
-        <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen(!open)}
+        >
           <IconChevronDown size={15} className={styles.chevron} />
-          <span className={styles.label}>Déjà lu ou ignoré</span>
+          <span className={styles.label}>{t("briefing.sections.handled")}</span>
           <span className={styles.count}>{stories.length}</span>
           <span className={styles.summary}>{summary}</span>
         </button>
@@ -51,7 +70,16 @@ export function HandledSection({
         <div className={styles.inner} id={panelId} inert={!open}>
           <div className={styles.list}>
             {sorted.map((s) => (
-              <StoryCard key={s.id} story={s} variant="handled" onPatch={onPatch} />
+              <StoryCard
+                key={s.id}
+                story={s}
+                variant="handled"
+                topicLabel={findTopicName(topics, s.topic)}
+                locale={locale}
+                timeZone={timeZone}
+                onPatch={onPatch}
+                onCopyError={onCopyError}
+              />
             ))}
           </div>
         </div>

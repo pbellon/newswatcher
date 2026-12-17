@@ -117,9 +117,9 @@ func TestGeminiSearchTopicMapsUTF8GroundingSupportsWithoutCrossContamination(t *
 	require.NoError(t, err)
 
 	out, err := provider.SearchTopic(context.Background(), TopicSearchRequest{
-		DomainName: "Veille Tech",
+		DomainName: "Tech Briefing",
 		TopicID:    "secu",
-		TopicName:  "Sécurité informatique",
+		TopicName:  "Security",
 		Date:       "2026-12-16",
 		Language:   "fr",
 		MaxStories: 5,
