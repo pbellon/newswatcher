@@ -34,11 +34,12 @@ React 19.3 + TypeScript + Vite + CSS Modules single-page application in `web/`.
   - Forbidden: importing `../api/client`, `../app/AppContext`, or `../queries/*` (`import type` from `../api/types` is allowed).
   - Enforced mechanically by `oxlint` (`eslint/no-restricted-imports` override in `web/.oxlintrc.json`).
   - Application shell layout (`Layout.tsx`) lives in `web/src/app/`, and pages in `web/src/pages/` own URL state, `<QueryErrorBoundary>`, `<Suspense>`, queries, mutations, and toasts while passing props to presentational views.
+  - **Future lazy per-card data**: if a card ever needs on-demand fetching (e.g. full-article excerpts), compose a Suspense container via `children` from the page/app layer (`<StoryCard><Suspense><LazyBlock /></Suspense></StoryCard>`) rather than render-props or breaking `web/src/components/` purity.
 - **Tooling**: `oxlint` and `oxfmt` are provided natively by Nix (not installed as npm packages). Run `npm --prefix web run lint`, `npm --prefix web run format:check`, and `npm --prefix web run typecheck`.
 
 ## Instance-Configured i18n (`i18next` + `react-i18next`)
 
-- **Static ES catalogs**: `web/src/i18n/locales/en.json` and `fr.json` are bundled via static ES imports (zero runtime HTTP locale fetches, zero Vite plugins, single portable Go binary).
+- **Static ES catalogs (single universal bundle)**: `web/src/i18n/locales/en.json` and `fr.json` are bundled via static ES imports (zero runtime HTTP locale fetches, zero Vite plugins). Avoid build-time locale compilation (e.g. per-locale Vite builds) because the single Go binary embeds one `web/dist` while `config.jsonc` selects the locale at runtime without rebuilding the Nix package. Revisit by switching static imports to Vite dynamic ``import(`./locales/${lang}.json`)`` if the catalog grows to many locales.
 - **Instance language**: driven solely by `domain.language` from `GET /api/meta` (`"en"` default, `"fr"` supported; no UI language switcher). `web/src/app/MetaGate.tsx` runs under root `<Suspense>` to sync `<html lang>` and `i18next` before first paint, preventing any EN→FR flash.
 - **Strict typing & formatting**:
   - `CustomTypeOptions` (`web/src/i18n/types.ts`) binds `t(...)` keys to `typeof en` so invalid keys fail `tsc --noEmit`.

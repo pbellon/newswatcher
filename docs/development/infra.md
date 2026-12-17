@@ -35,6 +35,7 @@ Reproducible packaging (`flake.nix`) and hardened NixOS service module (`nix/mod
   - `newswatcher.service` (permanent web server, default `127.0.0.1:8088`) has **no** `LoadCredential` and cannot read the root-only (`0400`) secret file.
   - `newswatcher-run.service` (oneshot pipeline triggered by `newswatcher-run.timer`, default `*-*-* 07:00:00 Europe/Paris`) receives the secret exclusively via `LoadCredential = [ "gemini-api-key:${cfg.geminiApiKeyFile}" ]`.
 - **Sandboxing**: both units run under the dedicated `newswatcher` system user/group sharing `StateDirectory = "newswatcher"` (`/var/lib/newswatcher/newswatcher.db`, `StateDirectoryMode = "0750"`, `UMask = "0027"`), with `ProtectSystem = "strict"`, `ProtectHome = true`, `NoNewPrivileges = true`, `CapabilityBoundingSet = ""`, `PrivateDevices = true`, `PrivateTmp = true`, and `RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ]`.
+- **Store-path context preservation**: in `nix/module.nix`, always interpolate `configFile` and `profileFile` with `"${cfg.configFile}"` / `"${cfg.profileFile}"` — never `toString cfg.configFile`, which strips Nix string context on bare path literals (`./config.jsonc`) and omits the file from the deployed closure. Enforced alongside the `geminiApiKeyFile` assertions by `checks.<sys>.nixos-module` in `flake.nix`.
 
 ## Per-Deployment Config & Locale Overrides
 

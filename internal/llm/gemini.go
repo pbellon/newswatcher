@@ -85,7 +85,6 @@ type geminiTool struct {
 }
 
 type geminiGenerationConfig struct {
-	Temperature      *float64              `json:"temperature,omitempty"`
 	ResponseMimeType string                `json:"responseMimeType,omitempty"`
 	ResponseSchema   map[string]any        `json:"responseSchema,omitempty"`
 	ThinkingConfig   *geminiThinkingConfig `json:"thinkingConfig,omitempty"`
