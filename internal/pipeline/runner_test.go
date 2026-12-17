@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"newswatcher/internal/config"
 	"newswatcher/internal/db"
 	"newswatcher/internal/llm"
@@ -89,14 +92,13 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 	}))
 	defer redirectSrv.Close()
 
-	parsedRedir, _ := url.Parse(redirectSrv.URL)
+	parsedRedir, err := url.Parse(redirectSrv.URL)
+	require.NoError(t, err)
 	resolver := NewURLResolver(5 * time.Second)
 	resolver.redirectHost = parsedRedir.Hostname()
 
 	store, err := db.Open(filepath.Join(t.TempDir(), "news.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 
 	provider := &fakeProvider{
@@ -165,63 +167,47 @@ func TestRunnerEndToEndCrossTopicMergeAndPersistence(t *testing.T) {
 		Resolver: resolver,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	// Dry run should not persist anything.
 	dryRes, err := runner.Run(ctx, RunOptions{Date: "2026-12-16", DryRun: true})
-	if err != nil {
-		t.Fatalf("dry-run failed: %v", err)
-	}
-	if dryRes.EditionID != 0 || len(dryRes.Stories) != 1 || len(dryRes.Stories[0].Sources) != 2 {
-		t.Fatalf("unexpected dry-run result: %+v", dryRes)
-	}
-	if _, _, err := store.GetEditionByDate(ctx, "tech", "2026-12-16"); err == nil {
-		t.Fatal("dry-run must not persist edition")
-	}
+	require.NoError(t, err)
+	assert.Zero(t, dryRes.EditionID)
+	require.Len(t, dryRes.Stories, 1)
+	assert.Len(t, dryRes.Stories[0].Sources, 2)
+	_, _, err = store.GetEditionByDate(ctx, "tech", "2026-12-16")
+	assert.Error(t, err, "dry-run must not persist edition")
 
 	// Real run persists edition, merged sources, bonus raw_item, and run_log.
 	res, err := runner.Run(ctx, RunOptions{Date: "2026-12-16"})
-	if err != nil {
-		t.Fatalf("Run failed: %v", err)
-	}
-	if res.Status != "ok" || res.RawItemsCount != 3 || res.Usage.TotalTokens != 900 || res.Usage.SearchQueries != 4 {
-		t.Fatalf("unexpected RunResult: %+v", res)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "ok", res.Status)
+	assert.Equal(t, 3, res.RawItemsCount)
+	assert.Equal(t, 900, res.Usage.TotalTokens)
+	assert.Equal(t, 4, res.Usage.SearchQueries)
 
 	ed, stories, err := store.GetEditionByDate(ctx, "tech", "2026-12-16")
-	if err != nil {
-		t.Fatalf("GetEditionByDate failed: %v", err)
-	}
-	if ed.RawCount != 3 || len(stories) != 1 {
-		t.Fatalf("unexpected persisted edition/stories: %+v %+v", ed, stories)
-	}
-	if len(stories[0].Sources) != 2 || len(stories[0].RawItemIDs) != 2 {
-		t.Fatalf("expected 2 merged sources and 2 raw_item_ids, got sources=%+v ids=%v", stories[0].Sources, stories[0].RawItemIDs)
-	}
-	if stories[0].Sources[0].URL != "https://openai.example.com/agent-vuln" {
-		t.Fatalf("expected canonicalized URL without utm_source, got %q", stories[0].Sources[0].URL)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 3, ed.RawCount)
+	require.Len(t, stories, 1)
+	require.Len(t, stories[0].Sources, 2)
+	assert.Len(t, stories[0].RawItemIDs, 2)
+	assert.Equal(t, "https://openai.example.com/agent-vuln", stories[0].Sources[0].URL)
 
 	// Day 2 should automatically pass Day 1's story title into RecentTitles.
 	provider.seenRecentCnts = nil
-	if _, err := runner.Run(ctx, RunOptions{Date: "2026-12-17", DryRun: true}); err != nil {
-		t.Fatalf("day 2 run failed: %v", err)
-	}
+	_, err = runner.Run(ctx, RunOptions{Date: "2026-12-17", DryRun: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, provider.seenRecentCnts)
 	for _, cnt := range provider.seenRecentCnts {
-		if cnt != 1 {
-			t.Fatalf("expected 1 recent title on day 2, got %v", provider.seenRecentCnts)
-		}
+		assert.Equal(t, 1, cnt, "expected 1 recent title on day 2")
 	}
 }
 
 func TestRunnerPartialFailureStillSavesRemainingTopics(t *testing.T) {
 	ctx := context.Background()
 	store, err := db.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 
 	provider := &fakeProvider{
@@ -248,19 +234,17 @@ func TestRunnerPartialFailureStillSavesRemainingTopics(t *testing.T) {
 		Provider: provider,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	res, err := runner.Run(ctx, RunOptions{Date: "2026-12-16"})
-	if err != nil {
-		t.Fatalf("expected partial success, got err: %v", err)
-	}
-	if res.Status != "partial" || len(res.Stories) != 1 || res.Stories[0].Importance != "top" {
-		t.Fatalf("unexpected partial result: %+v", res)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "partial", res.Status)
+	require.Len(t, res.Stories, 1)
+	assert.Equal(t, "top", res.Stories[0].Importance)
+
 	logs, err := store.ListRunLogs(ctx, "tech", 5)
-	if err != nil || len(logs) != 1 || logs[0].Status != "partial" || logs[0].ErrorText == "" {
-		t.Fatalf("expected partial run_log with error text, got %+v err=%v", logs, err)
-	}
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	assert.Equal(t, "partial", logs[0].Status)
+	assert.NotEmpty(t, logs[0].ErrorText)
 }

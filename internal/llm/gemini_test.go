@@ -7,53 +7,45 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestResolveAPIKeyPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	keyFile := filepath.Join(dir, "file-key")
-	if err := os.WriteFile(keyFile, []byte("  key-from-file\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(keyFile, []byte("  key-from-file\n"), 0o600))
 	credDir := filepath.Join(dir, "creds")
-	if err := os.MkdirAll(credDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(credDir, "gemini-api-key"), []byte("key-from-cred\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(credDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(credDir, "gemini-api-key"), []byte("key-from-cred\n"), 0o600))
 
 	// 1. File env var takes highest precedence.
 	t.Setenv("GEMINI_API_KEY_FILE", keyFile)
 	t.Setenv("CREDENTIALS_DIRECTORY", credDir)
 	t.Setenv("GEMINI_API_KEY", "key-from-env")
 	got, err := ResolveGeminiAPIKey()
-	if err != nil || got != "key-from-file" {
-		t.Fatalf("expected key-from-file, got %q err=%v", got, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "key-from-file", got)
 
 	// 2. Systemd credential directory comes second.
 	t.Setenv("GEMINI_API_KEY_FILE", "")
 	got, err = ResolveGeminiAPIKey()
-	if err != nil || got != "key-from-cred" {
-		t.Fatalf("expected key-from-cred, got %q err=%v", got, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "key-from-cred", got)
 
 	// 3. Plain env var comes third.
 	t.Setenv("CREDENTIALS_DIRECTORY", "")
 	got, err = ResolveGeminiAPIKey()
-	if err != nil || got != "key-from-env" {
-		t.Fatalf("expected key-from-env, got %q err=%v", got, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "key-from-env", got)
 
 	// 4. Error when none is set.
 	t.Setenv("GEMINI_API_KEY", "")
-	if _, err := ResolveGeminiAPIKey(); err == nil {
-		t.Fatal("expected error when no key source is configured")
-	}
+	_, err = ResolveGeminiAPIKey()
+	assert.Error(t, err, "expected error when no key source is configured")
 }
 
 func TestGeminiSearchTopicMapsUTF8GroundingSupportsWithoutCrossContamination(t *testing.T) {
@@ -122,9 +114,7 @@ func TestGeminiSearchTopicMapsUTF8GroundingSupportsWithoutCrossContamination(t *
 		BaseURL:       srv.URL,
 		ThinkingLevel: "medium",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
 	out, err := provider.SearchTopic(context.Background(), TopicSearchRequest{
 		DomainName: "Veille Tech",
@@ -135,29 +125,14 @@ func TestGeminiSearchTopicMapsUTF8GroundingSupportsWithoutCrossContamination(t *
 		MaxStories: 5,
 		Model:      "gemini-4-hydrogen",
 	})
-	if err != nil {
-		t.Fatalf("SearchTopic failed: %v", err)
-	}
+	require.NoError(t, err)
 
-	if capturedAPIKey != "test-secret-key" {
-		t.Fatalf("expected x-goog-api-key header, got %q", capturedAPIKey)
-	}
-	if capturedQuery != "" {
-		t.Fatalf("API key must not be sent in query string, got %q", capturedQuery)
-	}
-	if len(out.Candidates) != 2 {
-		t.Fatalf("expected 2 candidates, got %d", len(out.Candidates))
-	}
-	if !reflect.DeepEqual(out.Candidates[0].SourceIndices, []int{0, 1}) {
-		t.Fatalf("story 0 source indices mismatch: got %v want [0 1]", out.Candidates[0].SourceIndices)
-	}
-	if !reflect.DeepEqual(out.Candidates[1].SourceIndices, []int{2, 3}) {
-		t.Fatalf("story 1 source indices mismatch: got %v want [2 3]", out.Candidates[1].SourceIndices)
-	}
-	if !reflect.DeepEqual(out.Candidates[0].Tags, []string{"cve", "iis"}) {
-		t.Fatalf("expected lowercased tags, got %v", out.Candidates[0].Tags)
-	}
-	if out.Usage.TotalTokens != 1600 || out.Usage.SearchQueries != 2 {
-		t.Fatalf("unexpected usage: %+v", out.Usage)
-	}
+	assert.Equal(t, "test-secret-key", capturedAPIKey, "expected x-goog-api-key header")
+	assert.Empty(t, capturedQuery, "API key must not be sent in query string")
+	require.Len(t, out.Candidates, 2)
+	assert.Equal(t, []int{0, 1}, out.Candidates[0].SourceIndices)
+	assert.Equal(t, []int{2, 3}, out.Candidates[1].SourceIndices)
+	assert.Equal(t, []string{"cve", "iis"}, out.Candidates[0].Tags)
+	assert.Equal(t, 1600, out.Usage.TotalTokens)
+	assert.Equal(t, 2, out.Usage.SearchQueries)
 }

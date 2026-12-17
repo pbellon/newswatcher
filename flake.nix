@@ -66,7 +66,7 @@
                 ./web/embed_prod.go
               ];
             };
-            vendorHash = "sha256-blpiczp2Gkx6CH9mfUZtAqFxOhOgrpkxddTeFNOsGAk=";
+            vendorHash = "sha256-/Rm0rpiBQzwW4KNkVR0g3/dnE3z8qK6bZEQNIKZPbJU=";
             subPackages = [ "cmd/newswatcher" ];
             tags = [ "embedweb" ];
             env.CGO_ENABLED = 0;

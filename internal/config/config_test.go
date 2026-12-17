@@ -3,6 +3,9 @@ package config
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStripJSONCPreservesURLsAndRemovesCommentsAndTrailingCommas(t *testing.T) {
@@ -30,49 +33,31 @@ func TestStripJSONCPreservesURLsAndRemovesCommentsAndTrailingCommas(t *testing.T
 	}`
 
 	cfg, err := Parse([]byte(input))
-	if err != nil {
-		t.Fatalf("Parse failed: %v", err)
-	}
+	require.NoError(t, err)
+
 	dom, ok := cfg.Domains["tech"]
-	if !ok {
-		t.Fatalf("expected tech domain")
-	}
-	if dom.Name != "Veille Tech https://example.com//path" {
-		t.Fatalf("URL mangled in string literal: got %q", dom.Name)
-	}
-	if dom.Topics[0].Name != "IA /* not a comment */" {
-		t.Fatalf("block comment syntax mangled in string literal: got %q", dom.Topics[0].Name)
-	}
-	if cfg.Pipeline.Timezone != "Europe/Paris" {
-		t.Fatalf("expected default timezone Europe/Paris, got %q", cfg.Pipeline.Timezone)
-	}
-	if cfg.EffectiveSynthesisModel() != "gemini-4-hydrogen" {
-		t.Fatalf("expected fallback synthesis model, got %q", cfg.EffectiveSynthesisModel())
-	}
+	require.True(t, ok, "expected tech domain")
+	assert.Equal(t, "Veille Tech https://example.com//path", dom.Name)
+	require.Len(t, dom.Topics, 1)
+	assert.Equal(t, "IA /* not a comment */", dom.Topics[0].Name)
+	assert.Equal(t, "Europe/Paris", cfg.Pipeline.Timezone)
+	assert.Equal(t, "gemini-4-hydrogen", cfg.EffectiveSynthesisModel())
 }
 
 func TestLoadRepoConfigAndProfile(t *testing.T) {
 	cfgPath := filepath.Join("..", "..", "config", "config.jsonc")
 	cfg, err := Load(cfgPath)
-	if err != nil {
-		t.Fatalf("Load(%q) failed: %v", cfgPath, err)
-	}
+	require.NoError(t, err)
+
 	id, dom, err := cfg.Domain("")
-	if err != nil {
-		t.Fatalf("Domain('') failed: %v", err)
-	}
-	if id != "tech" || len(dom.Topics) != 3 {
-		t.Fatalf("unexpected domain %q with %d topics", id, len(dom.Topics))
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "tech", id)
+	assert.Len(t, dom.Topics, 3)
 
 	profilePath := filepath.Join("..", "..", "config", "profile.md")
 	profile, err := LoadProfile(profilePath)
-	if err != nil {
-		t.Fatalf("LoadProfile(%q) failed: %v", profilePath, err)
-	}
-	if len(profile) < 100 {
-		t.Fatalf("expected non-empty profile.md, got len %d", len(profile))
-	}
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, len(profile), 100, "expected non-empty profile.md")
 }
 
 func TestValidateRejectsUnknownFieldsAndMissingDefaultDomain(t *testing.T) {
@@ -81,9 +66,7 @@ func TestValidateRejectsUnknownFieldsAndMissingDefaultDomain(t *testing.T) {
 		"llm": {"model": "gemini-4-hydrogen"},
 		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "IA"}]}}
 	}`))
-	if err == nil {
-		t.Fatal("expected error for unknown default_domain")
-	}
+	assert.Error(t, err, "expected error for unknown default_domain")
 
 	_, err = Parse([]byte(`{
 		"default_domain": "tech",
@@ -91,7 +74,5 @@ func TestValidateRejectsUnknownFieldsAndMissingDefaultDomain(t *testing.T) {
 		"llm": {"model": "gemini-4-hydrogen"},
 		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "IA"}]}}
 	}`))
-	if err == nil {
-		t.Fatal("expected error for unknown_key")
-	}
+	assert.Error(t, err, "expected error for unknown_key")
 }

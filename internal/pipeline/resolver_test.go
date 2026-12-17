@@ -8,6 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestURLResolverReadsLocationWithoutContactingTargetSite(t *testing.T) {
@@ -36,9 +39,7 @@ func TestURLResolverReadsLocationWithoutContactingTargetSite(t *testing.T) {
 	defer redirectSrv.Close()
 
 	parsedRedirect, err := url.Parse(redirectSrv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	resolver := NewURLResolver(5 * time.Second)
 	resolver.redirectHost = parsedRedirect.Hostname()
 
@@ -49,22 +50,12 @@ func TestURLResolverReadsLocationWithoutContactingTargetSite(t *testing.T) {
 		"https://Example.COM/direct?utm_medium=rss&v=1",
 	}, 4)
 
-	if failures != 0 {
-		t.Fatalf("expected 0 failures, got %d", failures)
-	}
-	if targetHits.Load() != 0 {
-		t.Fatalf("target site must never be contacted, got %d hits", targetHits.Load())
-	}
+	assert.Zero(t, failures)
+	assert.Zero(t, targetHits.Load(), "target site must never be contacted")
 
 	wantHead := CanonicalizeURL(targetSrv.URL + "/article?id=42")
-	if got := resolvedMap[redirectSrv.URL+"/head-ok"]; got != wantHead {
-		t.Fatalf("head-ok mismatch: got %q want %q", got, wantHead)
-	}
+	assert.Equal(t, wantHead, resolvedMap[redirectSrv.URL+"/head-ok"])
 	wantFallback := CanonicalizeURL(targetSrv.URL + "/fallback")
-	if got := resolvedMap[redirectSrv.URL+"/get-fallback"]; got != wantFallback {
-		t.Fatalf("get-fallback mismatch: got %q want %q", got, wantFallback)
-	}
-	if got := resolvedMap["https://Example.COM/direct?utm_medium=rss&v=1"]; got != "https://example.com/direct?v=1" {
-		t.Fatalf("canonicalization mismatch: got %q", got)
-	}
+	assert.Equal(t, wantFallback, resolvedMap[redirectSrv.URL+"/get-fallback"])
+	assert.Equal(t, "https://example.com/direct?v=1", resolvedMap["https://Example.COM/direct?utm_medium=rss&v=1"])
 }

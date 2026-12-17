@@ -5,25 +5,22 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	store, err := Open(dbPath)
-	if err != nil {
-		t.Fatalf("Open failed: %v", err)
-	}
+	require.NoError(t, err)
 	defer store.Close()
 
 	// Verify WAL journal mode is active on disk-backed DB.
 	var journalMode string
-	if err := store.DB().QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode); err != nil {
-		t.Fatalf("PRAGMA journal_mode failed: %v", err)
-	}
-	if journalMode != "wal" {
-		t.Fatalf("expected journal_mode=wal, got %q", journalMode)
-	}
+	require.NoError(t, store.DB().QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode))
+	assert.Equal(t, "wal", journalMode)
 
 	now := time.Date(2026, 12, 15, 7, 0, 0, 0, time.UTC)
 	res1, err := store.SaveEdition(ctx, SaveEditionInput{
@@ -67,12 +64,8 @@ func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatalf("SaveEdition day 1 failed: %v", err)
-	}
-	if res1.StoriesCreated != 1 {
-		t.Fatalf("expected 1 story created, got %d", res1.StoriesCreated)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, 1, res1.StoriesCreated)
 
 	// Re-run for same date must overwrite stories cleanly without duplicating edition.
 	res1b, err := store.SaveEdition(ctx, SaveEditionInput{
@@ -107,32 +100,22 @@ func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatalf("SaveEdition rerun failed: %v", err)
-	}
-	if res1b.EditionID != res1.EditionID {
-		t.Fatalf("expected stable edition ID %d, got %d", res1.EditionID, res1b.EditionID)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, res1.EditionID, res1b.EditionID, "expected stable edition ID on rerun")
 
 	ed, stories, err := store.GetEditionByDate(ctx, "tech", "2026-12-15")
-	if err != nil {
-		t.Fatalf("GetEditionByDate failed: %v", err)
-	}
-	if ed.ID != res1.EditionID || len(stories) != 1 || stories[0].Title != "Faille critique NemesIIS (v2)" {
-		t.Fatalf("unexpected edition/stories after rerun: %+v %+v", ed, stories)
-	}
-	if len(stories[0].RawItemIDs) != 1 || stories[0].RawItemIDs[0] <= 0 {
-		t.Fatalf("expected story to link 1 raw_item_id, got %v", stories[0].RawItemIDs)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, res1.EditionID, ed.ID)
+	require.Len(t, stories, 1)
+	assert.Equal(t, "Faille critique NemesIIS (v2)", stories[0].Title)
+	require.Len(t, stories[0].RawItemIDs, 1)
+	assert.Positive(t, stories[0].RawItemIDs[0])
 
 	// Recent titles for next day should include 2026-12-15.
 	recent, err := store.RecentStoryTitles(ctx, "tech", "2026-12-16", 3)
-	if err != nil {
-		t.Fatalf("RecentStoryTitles failed: %v", err)
-	}
-	if len(recent) != 1 || recent[0].Title != "Faille critique NemesIIS (v2)" {
-		t.Fatalf("unexpected recent titles: %+v", recent)
-	}
+	require.NoError(t, err)
+	require.Len(t, recent, 1)
+	assert.Equal(t, "Faille critique NemesIIS (v2)", recent[0].Title)
 
 	// Run log round-trip.
 	logID, err := store.InsertRunLog(ctx, RunLog{
@@ -145,11 +128,11 @@ func TestStoreSaveEditionIdempotencyAndRecentTitles(t *testing.T) {
 		ModelUsed:      "gemini-4-hydrogen",
 		TokenUsageJSON: `{"total_tokens":3200}`,
 	})
-	if err != nil || logID <= 0 {
-		t.Fatalf("InsertRunLog failed: id=%d err=%v", logID, err)
-	}
+	require.NoError(t, err)
+	assert.Positive(t, logID)
+
 	logs, err := store.ListRunLogs(ctx, "tech", 10)
-	if err != nil || len(logs) != 1 || logs[0].ItemsFetched != 14 {
-		t.Fatalf("ListRunLogs failed: logs=%+v err=%v", logs, err)
-	}
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	assert.Equal(t, 14, logs[0].ItemsFetched)
 }
