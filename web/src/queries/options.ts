@@ -21,6 +21,7 @@ const FALLBACK_DOMAIN: Domain = {
   topics: [
     { id: "ia", name: "Artificial Intelligence", description: "" },
     { id: "dev", name: "Software Development", description: "" },
+    { id: "sys", name: "Systems & Databases", description: "" },
     { id: "secu", name: "Security", description: "" },
   ],
 };

@@ -40,6 +40,11 @@
   --c-soft: var(--topic-dev-soft);
 }
 
+.sys {
+  --c: var(--topic-sys);
+  --c-soft: var(--topic-sys-soft);
+}
+
 .secu {
   --c: var(--topic-secu);
   --c-soft: var(--topic-secu-soft);

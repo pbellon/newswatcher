@@ -584,6 +584,14 @@ func buildTopicUserPrompt(req TopicSearchRequest, maxStories int) string {
 	if req.TopicDescription != "" {
 		fmt.Fprintf(&b, "Scope: %s\n", req.TopicDescription)
 	}
+	if len(req.TopicGuidelines) > 0 {
+		b.WriteString("\nTopic-specific editorial guidelines:\n")
+		for _, g := range req.TopicGuidelines {
+			if trimmed := strings.TrimSpace(g); trimmed != "" {
+				fmt.Fprintf(&b, "- %s\n", trimmed)
+			}
+		}
+	}
 	fmt.Fprintf(&b, "\nRun multiple targeted Google searches for notable developments from the last 24 to 48 hours on this topic, then extract up to %d distinct, verified, high-signal stories.\n", maxStories)
 	b.WriteString("If fewer solid stories exist today, return only the ones genuinely worth reading (never pad with noise).\n")
 
@@ -626,6 +634,12 @@ func buildSynthesisUserPrompt(req SynthesisRequest) string {
 	fmt.Fprintf(&b, "Domain: %s\n", req.DomainName)
 	fmt.Fprintf(&b, "Valid topic IDs: %s\n", strings.Join(req.ValidTopicIDs, ", "))
 	fmt.Fprintf(&b, "Target \"top\" story count: %d\n", req.TopCount)
+	if len(req.ExcludedTopTopicIDs) > 0 {
+		fmt.Fprintf(&b, "Topics excluded from \"top\" tier (MUST NEVER be ranked \"top\"; assign \"standard\" or \"brief\" only): %s\n", strings.Join(req.ExcludedTopTopicIDs, ", "))
+	}
+	if len(req.TopicPriorityOrder) > 0 {
+		fmt.Fprintf(&b, "Topic priority for \"top\" selection (highest to lowest — strongly prefer higher-priority topics for \"top\"; lower-priority topics should only enter \"top\" for an exceptionally major event): %s\n", strings.Join(req.TopicPriorityOrder, " > "))
+	}
 
 	if len(req.RecentTitles) > 0 {
 		b.WriteString("\nStories already covered recently (drop simple repeats with no major new development):\n")

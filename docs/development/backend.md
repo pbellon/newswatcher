@@ -26,7 +26,7 @@ Go backend covering CLI orchestration (`cmd/newswatcher`), configuration (`inter
 
 - **UTF-8 byte-offset attribution**: Gemini's `groundingSupports` segment offsets (`startIndex` / `endIndex`) are **UTF-8 byte indices**, not rune or UTF-16 code-unit indices. Slicing or matching grounding segments against response text must preserve byte-offset semantics (covered by multi-byte UTF-8 fixtures in `internal/llm/gemini_test.go`).
 - **Native reasoning**: pass `thinkingLevel` natively via the Gemini request config (`minimal`, `low`, `medium`, `high`) rather than prompt hacks.
-- **English prompts + output language directive**: system prompts in `internal/llm/gemini.go` are written in English and include an explicit `Mandatory output language: <language>.` directive derived from the domain configuration.
+- **English prompts + output language directive**: system prompts in `internal/llm/gemini.go` are written in English and include an explicit `Mandatory output language: <language>.` directive derived from the domain configuration. Keep `config/profile.md` topic-neutral; per-topic editorial `guidelines`, optional `max_stories` overrides, `priority`, and `exclude_from_top` live in `config/config.jsonc` (omitted from `/api/meta`, with `priority` and `exclude_from_top` both prompt-guided in synthesis and enforced in `internal/pipeline/runner.go`).
 - **API key resolution** (`llm.ResolveGeminiAPIKey`): `GEMINI_API_KEY_FILE` → `$CREDENTIALS_DIRECTORY/gemini-api-key` → `GEMINI_API_KEY`. `newswatcher serve` never calls `ResolveGeminiAPIKey`.
 
 ## Configuration Defaults & `/api/meta`

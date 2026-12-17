@@ -13,6 +13,7 @@ const SAME_IN_BOTH_LOCALES = new Set<string>([
   "nav.briefing",
   "nav.runs",
   "topics.short.dev",
+  "topics.short.sys",
   "story.sources",
   "story.tags",
   "explore.eyebrow",

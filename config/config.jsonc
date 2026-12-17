@@ -19,7 +19,7 @@
     // Number of prior editions loaded to avoid repeat coverage.
     "dedup_lookback_days": 3,
     "top_stories_count": 3,
-    "max_stories_per_topic": 6,
+    "max_stories_per_topic": 5,
     "url_resolve_timeout_seconds": 8,
     "url_resolve_concurrency": 6
   },
@@ -36,17 +36,44 @@
         {
           "id": "ia",
           "name": "Artificial Intelligence",
-          "description": "New models, AI tools and agents, major research breakthroughs, regulation, and significant ecosystem announcements."
+          "description": "Foundation models, AI tools and agents, notable research and benchmarks, and major AI regulation.",
+          "priority": 1,
+          "guidelines": [
+            "Focus on new model releases, open-weight launches, practical AI developer tools and agents, notable research or benchmark results, and major regulatory milestones.",
+            "Exclude hype, funding rounds without a tangible technical release, and niche cybersecurity exploits."
+          ]
         },
         {
           "id": "dev",
           "name": "Software Development",
-          "description": "Major releases of languages, frameworks, runtimes, databases, Linux/systems, and developer tools, notable engineering posts, and meaningful open-source ecosystem shifts. Avoid minor x.y.z patch releases without substantial technical impact."
+          "description": "Languages, frameworks, runtimes, software architecture, developer tools, and notable open-source releases.",
+          "priority": 2,
+          "guidelines": [
+            "Focus on major releases of programming languages, frameworks, runtimes, developer tools, software architecture writeups, and significant open-source shifts.",
+            "Exclude minor x.y.z patch releases without substantial technical impact, routine CVE/security advisories, pure AI agent tools already covered under AI, and OS/kernel/infrastructure releases already covered under Systems & Databases."
+          ]
+        },
+        {
+          "id": "sys",
+          "name": "Systems & Databases",
+          "description": "Operating systems, databases, systems performance, storage, networking, and container ecosystems.",
+          "priority": 3,
+          "guidelines": [
+            "Focus on operating systems (Linux, Android, macOS, Windows), databases (PostgreSQL, SQLite, DuckDB, etc.), systems performance, storage, networking, and container/cloud-native infrastructure.",
+            "Exclude routine monthly security patches and CVE roundups."
+          ]
         },
         {
           "id": "secu",
           "name": "Security",
-          "description": "Only critical or actively exploited vulnerabilities affecting widely used libraries, frameworks, or developer tools, mainstream OSes (Linux, Windows, macOS, iOS, Android), browsers (Chrome/Chromium, Firefox, Safari), or major supply-chain incidents. Explicitly exclude proprietary enterprise appliances and suites (Oracle DB, SAP, FortiWeb, VMware, Citrix, Ivanti) as well as institutional announcements."
+          "description": "Critical or actively exploited vulnerabilities in widely used developer tools, mainstream OSes, browsers, or major supply-chain incidents.",
+          "max_stories": 2,
+          "exclude_from_top": true,
+          "guidelines": [
+            "Include strictly critical or actively exploited flaws affecting widely used developer libraries, frameworks, or tools, mainstream OSes (Linux, Windows, macOS, iOS, Android), browsers (Chrome/Chromium, Firefox, Safari), or major supply-chain incidents.",
+            "Explicitly exclude proprietary enterprise appliances and suites (Oracle DB, SAP, FortiWeb, VMware, Citrix, Ivanti) as well as institutional or regulatory announcements without direct technical impact.",
+            "Returning 0 stories on quiet days is expected — never pad with enterprise noise."
+          ]
         }
       ]
     }

@@ -61,9 +61,11 @@ func TestGeminiSearchTopicMapsUTF8GroundingSupportsWithoutCrossContamination(t *
 
 	var capturedAPIKey string
 	var capturedQuery string
+	var capturedReq geminiRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		capturedAPIKey = r.Header.Get("x-goog-api-key")
 		capturedQuery = r.URL.RawQuery
+		_ = json.NewDecoder(r.Body).Decode(&capturedReq)
 		w.Header().Set("Content-Type", "application/json")
 		resp := map[string]any{
 			"modelVersion": "gemini-4-hydrogen",
@@ -120,19 +122,55 @@ func TestGeminiSearchTopicMapsUTF8GroundingSupportsWithoutCrossContamination(t *
 		DomainName: "Tech Briefing",
 		TopicID:    "secu",
 		TopicName:  "Security",
+		TopicGuidelines: []string{
+			"Exclude enterprise appliances.",
+			"Returning 0 stories on quiet days is expected.",
+		},
 		Date:       "2026-12-16",
 		Language:   "fr",
-		MaxStories: 5,
+		MaxStories: 2,
 		Model:      "gemini-4-hydrogen",
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, "test-secret-key", capturedAPIKey, "expected x-goog-api-key header")
 	assert.Empty(t, capturedQuery, "API key must not be sent in query string")
+	require.Len(t, capturedReq.Contents, 1)
+	require.Len(t, capturedReq.Contents[0].Parts, 1)
+	userPrompt := capturedReq.Contents[0].Parts[0].Text
+	assert.Contains(t, userPrompt, "Topic-specific editorial guidelines:")
+	assert.Contains(t, userPrompt, "- Exclude enterprise appliances.")
+	assert.Contains(t, userPrompt, "- Returning 0 stories on quiet days is expected.")
+	assert.Contains(t, userPrompt, "extract up to 2 distinct")
 	require.Len(t, out.Candidates, 2)
 	assert.Equal(t, []int{0, 1}, out.Candidates[0].SourceIndices)
 	assert.Equal(t, []int{2, 3}, out.Candidates[1].SourceIndices)
 	assert.Equal(t, []string{"cve", "iis"}, out.Candidates[0].Tags)
 	assert.Equal(t, 1600, out.Usage.TotalTokens)
 	assert.Equal(t, 2, out.Usage.SearchQueries)
+}
+
+func TestBuildSynthesisUserPromptIncludesExcludedTopTopics(t *testing.T) {
+	promptWithExcl := buildSynthesisUserPrompt(SynthesisRequest{
+		DomainName:          "Tech Briefing",
+		Date:                "2026-12-17",
+		ValidTopicIDs:       []string{"ia", "dev", "sys", "secu"},
+		ExcludedTopTopicIDs: []string{"secu"},
+		TopicPriorityOrder:  []string{"ia", "dev", "sys"},
+		TopCount:            3,
+		Candidates:          []IndexedCandidate{{ID: 1, Topic: "ia", Title: "Model release"}},
+	})
+	assert.Contains(t, promptWithExcl, `Target "top" story count: 3`)
+	assert.Contains(t, promptWithExcl, `Topics excluded from "top" tier (MUST NEVER be ranked "top"; assign "standard" or "brief" only): secu`)
+	assert.Contains(t, promptWithExcl, `Topic priority for "top" selection (highest to lowest — strongly prefer higher-priority topics for "top"; lower-priority topics should only enter "top" for an exceptionally major event): ia > dev > sys`)
+
+	promptWithoutExcl := buildSynthesisUserPrompt(SynthesisRequest{
+		DomainName:    "Tech Briefing",
+		Date:          "2026-12-17",
+		ValidTopicIDs: []string{"ia", "dev"},
+		TopCount:      3,
+		Candidates:    []IndexedCandidate{{ID: 1, Topic: "ia", Title: "Model release"}},
+	})
+	assert.NotContains(t, promptWithoutExcl, `Topics excluded from "top" tier`)
+	assert.NotContains(t, promptWithoutExcl, `Topic priority for "top" selection`)
 }

@@ -52,9 +52,21 @@ type DomainConfig struct {
 
 // TopicConfig defines a single thematic axis inside a domain.
 type TopicConfig struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Description    string   `json:"description"`
+	MaxStories     int      `json:"max_stories,omitempty"`
+	Priority       int      `json:"priority,omitempty"`
+	ExcludeFromTop bool     `json:"exclude_from_top,omitempty"`
+	Guidelines     []string `json:"guidelines,omitempty"`
+}
+
+// EffectiveMaxStories returns the per-topic max_stories override when > 0, otherwise defaultMax.
+func (t TopicConfig) EffectiveMaxStories(defaultMax int) int {
+	if t.MaxStories > 0 {
+		return t.MaxStories
+	}
+	return defaultMax
 }
 
 // Load reads, parses, applies defaults to, and validates a JSONC config file.
@@ -155,6 +167,12 @@ func (c *Config) Validate() error {
 		for _, t := range dom.Topics {
 			if strings.TrimSpace(t.ID) == "" || strings.TrimSpace(t.Name) == "" {
 				return fmt.Errorf("config: domain %q has a topic with empty id or name", domainID)
+			}
+			if t.MaxStories < 0 {
+				return fmt.Errorf("config: domain %q topic %q max_stories must be >= 0", domainID, t.ID)
+			}
+			if t.Priority < 0 {
+				return fmt.Errorf("config: domain %q topic %q priority must be >= 0", domainID, t.ID)
 			}
 			if _, dup := seen[t.ID]; dup {
 				return fmt.Errorf("config: domain %q has duplicate topic id %q", domainID, t.ID)

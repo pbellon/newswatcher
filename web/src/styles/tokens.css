@@ -109,6 +109,8 @@
   --topic-ia-soft: rgba(203, 166, 247, 0.13);
   --topic-dev: #89dceb;
   --topic-dev-soft: rgba(137, 220, 235, 0.12);
+  --topic-sys: #a6e3a1;
+  --topic-sys-soft: rgba(166, 227, 161, 0.12);
   --topic-secu: #fab387;
   --topic-secu-soft: rgba(250, 179, 135, 0.13);
   --topic-other: #b4befe;
@@ -167,6 +169,8 @@
   --topic-ia-soft: rgba(136, 57, 239, 0.09);
   --topic-dev: #0b7285;
   --topic-dev-soft: rgba(4, 165, 229, 0.1);
+  --topic-sys: #15803d;
+  --topic-sys-soft: rgba(21, 128, 61, 0.09);
   --topic-secu: #c2410c;
   --topic-secu-soft: rgba(254, 100, 11, 0.1);
   --topic-other: #4c56c7;

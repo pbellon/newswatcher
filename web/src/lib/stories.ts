@@ -11,6 +11,7 @@ export function isActiveStory(story: Story): boolean {
 const SHORT_TOPIC_KEYS = {
   ia: "topics.short.ia",
   dev: "topics.short.dev",
+  sys: "topics.short.sys",
   secu: "topics.short.secu",
 } as const;
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -158,11 +159,12 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 				TopicID:          topic.ID,
 				TopicName:        topic.Name,
 				TopicDescription: topic.Description,
+				TopicGuidelines:  topic.Guidelines,
 				Date:             editionDate,
 				Language:         domCfg.Language,
 				EditorialProfile: r.profile,
 				RecentTitles:     recentTitles,
-				MaxStories:       r.cfg.Pipeline.MaxStoriesPerTopic,
+				MaxStories:       topic.EffectiveMaxStories(r.cfg.Pipeline.MaxStoriesPerTopic),
 				Model:            r.cfg.LLM.Model,
 			})
 			outcomes[i] = topicOutcome{topic: topic, resp: resp, err: err}
@@ -306,9 +308,37 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 	// Pass 3: Editorial synthesis (cross-topic dedup, Top N selection, importance ranking).
 	validTopics := make([]string, 0, len(topics))
 	validTopicSet := make(map[string]struct{}, len(topics))
+	var excludedTopIDs []string
+	excludedTopSet := make(map[string]struct{})
+	topicPriorities := make(map[string]int)
+	var eligibleTopics []config.TopicConfig
+	hasNonExcludedPriority := false
 	for _, t := range topics {
 		validTopics = append(validTopics, t.ID)
 		validTopicSet[t.ID] = struct{}{}
+		if t.Priority > 0 {
+			topicPriorities[t.ID] = t.Priority
+		}
+		if t.ExcludeFromTop {
+			excludedTopIDs = append(excludedTopIDs, t.ID)
+			excludedTopSet[t.ID] = struct{}{}
+		} else {
+			eligibleTopics = append(eligibleTopics, t)
+			if t.Priority > 0 {
+				hasNonExcludedPriority = true
+			}
+		}
+	}
+
+	var topicPriorityOrder []string
+	if hasNonExcludedPriority {
+		sort.SliceStable(eligibleTopics, func(i, j int) bool {
+			return topicPriorityRank(eligibleTopics[i].Priority) < topicPriorityRank(eligibleTopics[j].Priority)
+		})
+		topicPriorityOrder = make([]string, 0, len(eligibleTopics))
+		for _, t := range eligibleTopics {
+			topicPriorityOrder = append(topicPriorityOrder, t.ID)
+		}
 	}
 
 	indexedInputs := make([]llm.IndexedCandidate, len(candidates))
@@ -330,15 +360,17 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 
 	var finalStories []db.StoryInput
 	synthResp, synthErr := r.provider.SynthesizeEdition(ctx, llm.SynthesisRequest{
-		DomainName:       domCfg.Name,
-		Date:             editionDate,
-		Language:         domCfg.Language,
-		EditorialProfile: r.profile,
-		ValidTopicIDs:    validTopics,
-		RecentTitles:     recentTitles,
-		Candidates:       indexedInputs,
-		TopCount:         topCount,
-		Model:            synthModel,
+		DomainName:          domCfg.Name,
+		Date:                editionDate,
+		Language:            domCfg.Language,
+		EditorialProfile:    r.profile,
+		ValidTopicIDs:       validTopics,
+		ExcludedTopTopicIDs: excludedTopIDs,
+		TopicPriorityOrder:  topicPriorityOrder,
+		RecentTitles:        recentTitles,
+		Candidates:          indexedInputs,
+		TopCount:            topCount,
+		Model:               synthModel,
 	})
 	if synthErr != nil {
 		msg := fmt.Sprintf("synthesis pass failed (falling back to raw candidates): %v", synthErr)
@@ -403,7 +435,7 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		}
 	}
 
-	normalizeStoryOrdering(finalStories)
+	enforceTopExclusions(finalStories, excludedTopSet, topicPriorities, topCount)
 
 	status := "ok"
 	if len(runErrors) > 0 {
@@ -546,12 +578,98 @@ func normalizeStoryOrdering(stories []db.StoryInput) {
 		}
 		return stories[i].Rank < stories[j].Rank
 	})
+	assignTierRanks(stories)
+}
+
+func assignTierRanks(stories []db.StoryInput) {
 	rankPerTier := map[string]int{}
 	for i := range stories {
 		tier := stories[i].Importance
 		rankPerTier[tier]++
 		stories[i].Rank = rankPerTier[tier]
 	}
+}
+
+func topicPriorityRank(priority int) int {
+	if priority > 0 {
+		return priority
+	}
+	return math.MaxInt
+}
+
+// enforceTopExclusions deterministically ensures topics marked exclude_from_top never remain
+// in the "top" tier (both after synthesis and after candidate fallback), demoting any excluded
+// "top" stories to "standard" and backfilling "top" up to topCount from eligible stories
+// ordered by configured topic priority (smallest positive priority first, preserving order on ties).
+func enforceTopExclusions(stories []db.StoryInput, excluded map[string]struct{}, priorities map[string]int, topCount int) {
+	normalizeStoryOrdering(stories)
+	if len(excluded) == 0 {
+		return
+	}
+
+	var keptTop, demoted, standard, brief []db.StoryInput
+	for _, st := range stories {
+		switch st.Importance {
+		case "top":
+			if _, isExcluded := excluded[st.Topic]; isExcluded {
+				st.Importance = "standard"
+				demoted = append(demoted, st)
+			} else {
+				keptTop = append(keptTop, st)
+			}
+		case "standard":
+			standard = append(standard, st)
+		default:
+			brief = append(brief, st)
+		}
+	}
+
+	popEligible := func(src []db.StoryInput) (db.StoryInput, []db.StoryInput, bool) {
+		bestIdx := -1
+		bestRank := math.MaxInt
+		for i, st := range src {
+			if _, isExcluded := excluded[st.Topic]; isExcluded {
+				continue
+			}
+			rank := topicPriorityRank(priorities[st.Topic])
+			if bestIdx < 0 || rank < bestRank {
+				bestIdx = i
+				bestRank = rank
+			}
+		}
+		if bestIdx < 0 {
+			return db.StoryInput{}, src, false
+		}
+		picked := src[bestIdx]
+		rest := make([]db.StoryInput, 0, len(src)-1)
+		rest = append(rest, src[:bestIdx]...)
+		rest = append(rest, src[bestIdx+1:]...)
+		return picked, rest, true
+	}
+
+	for len(keptTop) < topCount {
+		if st, rest, ok := popEligible(standard); ok {
+			st.Importance = "top"
+			keptTop = append(keptTop, st)
+			standard = rest
+			continue
+		}
+		if st, rest, ok := popEligible(brief); ok {
+			st.Importance = "top"
+			keptTop = append(keptTop, st)
+			brief = rest
+			continue
+		}
+		break
+	}
+
+	idx := 0
+	idx += copy(stories[idx:], keptTop)
+	idx += copy(stories[idx:], demoted)
+	idx += copy(stories[idx:], standard)
+	copy(stories[idx:], brief)
+
+	assignTierRanks(stories)
 }
 
 type enrichedCandidate struct {

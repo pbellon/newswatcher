@@ -56,7 +56,25 @@ func TestLoadRepoConfigAndProfile(t *testing.T) {
 	assert.Equal(t, "tech", id)
 	assert.Equal(t, "en", dom.Language)
 	assert.Equal(t, "UTC", cfg.Pipeline.Timezone)
-	assert.Len(t, dom.Topics, 3)
+	assert.Equal(t, 5, cfg.Pipeline.MaxStoriesPerTopic)
+	require.Len(t, dom.Topics, 4)
+	assert.Equal(t, []string{"ia", "dev", "sys", "secu"}, []string{
+		dom.Topics[0].ID, dom.Topics[1].ID, dom.Topics[2].ID, dom.Topics[3].ID,
+	})
+	assert.Equal(t, 5, dom.Topics[0].EffectiveMaxStories(cfg.Pipeline.MaxStoriesPerTopic))
+	assert.Equal(t, 1, dom.Topics[0].Priority)
+	assert.Equal(t, 2, dom.Topics[1].Priority)
+	assert.Equal(t, 3, dom.Topics[2].Priority)
+	assert.Equal(t, 0, dom.Topics[3].Priority)
+	assert.False(t, dom.Topics[0].ExcludeFromTop)
+	assert.False(t, dom.Topics[1].ExcludeFromTop)
+	assert.False(t, dom.Topics[2].ExcludeFromTop)
+	assert.Equal(t, 2, dom.Topics[3].MaxStories)
+	assert.Equal(t, 2, dom.Topics[3].EffectiveMaxStories(cfg.Pipeline.MaxStoriesPerTopic))
+	assert.True(t, dom.Topics[3].ExcludeFromTop)
+	for _, topic := range dom.Topics {
+		assert.NotEmpty(t, topic.Guidelines, "topic %s should define guidelines", topic.ID)
+	}
 
 	profilePath := filepath.Join("..", "..", "config", "profile.md")
 	profile, err := LoadProfile(profilePath)
@@ -79,4 +97,21 @@ func TestValidateRejectsUnknownFieldsAndMissingDefaultDomain(t *testing.T) {
 		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "AI"}]}}
 	}`))
 	assert.Error(t, err, "expected error for unknown_key")
+
+	_, err = Parse([]byte(`{
+		"default_domain": "tech",
+		"llm": {"model": "gemini-4-hydrogen"},
+		"domains": {"tech": {"name": "Tech", "topics": [{"id": "secu", "name": "Security", "max_stories": -1}]}}
+	}`))
+	assert.Error(t, err, "expected error for negative max_stories")
+
+	_, err = Parse([]byte(`{
+		"default_domain": "tech",
+		"llm": {"model": "gemini-4-hydrogen"},
+		"domains": {"tech": {"name": "Tech", "topics": [{"id": "ia", "name": "AI", "priority": -1}]}}
+	}`))
+	assert.Error(t, err, "expected error for negative priority")
+
+	assert.Equal(t, 5, (TopicConfig{ID: "dev"}).EffectiveMaxStories(5))
+	assert.Equal(t, 2, (TopicConfig{ID: "secu", MaxStories: 2}).EffectiveMaxStories(5))
 }

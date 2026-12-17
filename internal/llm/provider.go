@@ -60,6 +60,7 @@ type TopicSearchRequest struct {
 	TopicID          string
 	TopicName        string
 	TopicDescription string
+	TopicGuidelines  []string
 	Date             string
 	Language         string
 	EditorialProfile string
@@ -104,15 +105,17 @@ type SynthesizedStory struct {
 
 // SynthesisRequest configures the final cross-topic deduplication and ranking pass.
 type SynthesisRequest struct {
-	DomainName       string
-	Date             string
-	Language         string
-	EditorialProfile string
-	ValidTopicIDs    []string
-	RecentTitles     []db.RecentStory
-	Candidates       []IndexedCandidate
-	TopCount         int
-	Model            string
+	DomainName          string
+	Date                string
+	Language            string
+	EditorialProfile    string
+	ValidTopicIDs       []string
+	ExcludedTopTopicIDs []string
+	TopicPriorityOrder  []string
+	RecentTitles        []db.RecentStory
+	Candidates          []IndexedCandidate
+	TopCount            int
+	Model               string
 }
 
 // SynthesisResponse holds the final ordered stories for an edition.

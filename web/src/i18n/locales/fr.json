@@ -43,6 +43,7 @@
     "short": {
       "ia": "IA",
       "dev": "Dev",
+      "sys": "Sys",
       "secu": "Sécu"
     }
   },

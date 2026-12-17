@@ -69,6 +69,10 @@
   --c: var(--topic-dev);
 }
 
+.sys {
+  --c: var(--topic-sys);
+}
+
 .secu {
   --c: var(--topic-secu);
 }

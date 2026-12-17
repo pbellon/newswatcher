@@ -38,9 +38,16 @@ func testConfig() *config.Config {
 				Name:     "Tech Briefing",
 				Language: "fr",
 				Topics: []config.TopicConfig{
-					{ID: "ia", Name: "Artificial Intelligence", Description: "AI"},
-					{ID: "dev", Name: "Software Development", Description: "Dev"},
-					{ID: "secu", Name: "Security", Description: "Security"},
+					{ID: "ia", Name: "Artificial Intelligence", Description: "AI", Priority: 1},
+					{ID: "dev", Name: "Software Development", Description: "Dev", Priority: 2},
+					{
+						ID:             "secu",
+						Name:           "Security",
+						Description:    "Security",
+						MaxStories:     2,
+						ExcludeFromTop: true,
+						Guidelines:     []string{"Internal prompt rule that must not leak."},
+					},
 				},
 			},
 			"alpha": {
@@ -217,6 +224,11 @@ func TestMetaAndEmptyDBEndpoints(t *testing.T) {
 	require.Len(t, meta.Domains[1].Topics, 3)
 	assert.Equal(t, "ia", meta.Domains[1].Topics[0].ID)
 	assert.Equal(t, "secu", meta.Domains[1].Topics[2].ID)
+	assert.NotContains(t, rec.Body.String(), "guidelines", "/api/meta must omit internal topic guidelines")
+	assert.NotContains(t, rec.Body.String(), "max_stories", "/api/meta must omit internal topic max_stories")
+	assert.NotContains(t, rec.Body.String(), "priority", "/api/meta must omit internal topic priority")
+	assert.NotContains(t, rec.Body.String(), "exclude_from_top", "/api/meta must omit internal topic exclude_from_top")
+	assert.NotContains(t, rec.Body.String(), "Internal prompt rule")
 
 	// Wrong method -> JSON 405 with method_not_allowed code.
 	rec = doReq(t, srv.Handler(), http.MethodPost, "/api/meta", "")

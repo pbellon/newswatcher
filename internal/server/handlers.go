@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"newswatcher/internal/config"
 	"newswatcher/internal/db"
 )
 
@@ -27,10 +26,16 @@ type metaResponse struct {
 }
 
 type metaDomainItem struct {
-	ID       string               `json:"id"`
-	Name     string               `json:"name"`
-	Language string               `json:"language"`
-	Topics   []config.TopicConfig `json:"topics"`
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Language string          `json:"language"`
+	Topics   []metaTopicItem `json:"topics"`
+}
+
+type metaTopicItem struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
 }
 
 type statusTopStory struct {
@@ -118,8 +123,14 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		if lang == "" {
 			lang = "en"
 		}
-		topics := make([]config.TopicConfig, len(dom.Topics))
-		copy(topics, dom.Topics)
+		topics := make([]metaTopicItem, 0, len(dom.Topics))
+		for _, t := range dom.Topics {
+			topics = append(topics, metaTopicItem{
+				ID:          t.ID,
+				Name:        t.Name,
+				Description: t.Description,
+			})
+		}
 		domains = append(domains, metaDomainItem{
 			ID:       id,
 			Name:     dom.Name,

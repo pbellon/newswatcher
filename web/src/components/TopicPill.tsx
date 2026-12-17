@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { topicShortLabel } from "../lib/stories";
 import styles from "./TopicPill.module.css";
 
-const KNOWN = new Set(["ia", "dev", "secu"]);
+const KNOWN = new Set(["ia", "dev", "sys", "secu"]);
 
 function topicClass(id: string): string {
   return KNOWN.has(id) ? styles[id] : styles.other;
