@@ -43,14 +43,11 @@ type GroundedSource struct {
 	URI   string
 }
 
-// CandidateStory is a single story extracted during a per-topic search pass.
-// SourceIndices maps into TopicSearchResponse.RawSources without asking the LLM to copy URLs.
-type CandidateStory struct {
-	Title         string
-	Hook          string
-	Summary       string
-	WhyItMatters  string
-	Tags          []string
+// GroundingSupport links a UTF-8 byte segment of topic research notes to indices in RawSources.
+type GroundingSupport struct {
+	StartIndex    int
+	EndIndex      int
+	Text          string
 	SourceIndices []int
 }
 
@@ -69,30 +66,35 @@ type TopicSearchRequest struct {
 	Model            string
 }
 
-// TopicSearchResponse holds extracted candidates and all raw grounding sources for one topic.
+// TopicSearchResponse holds free-form grounded research notes and raw grounding metadata for one topic.
 type TopicSearchResponse struct {
-	Candidates    []CandidateStory
+	Notes         string
+	Supports      []GroundingSupport
 	RawSources    []GroundedSource
 	SearchQueries []string
 	Usage         TokenUsage
 	ModelUsed     string
 }
 
-// IndexedCandidate is passed to the editorial synthesis pass with a stable numeric ID.
-type IndexedCandidate struct {
-	ID            int      `json:"id"`
-	Topic         string   `json:"topic"`
-	Title         string   `json:"title"`
-	Hook          string   `json:"hook"`
-	Summary       string   `json:"summary"`
-	WhyItMatters  string   `json:"why_it_matters"`
-	Tags          []string `json:"tags"`
-	SourceDomains []string `json:"source_domains"`
+// TopicNotes bundles one topic's citation-annotated research notes for the synthesis pass.
+type TopicNotes struct {
+	TopicID    string
+	TopicName  string
+	MaxStories int
+	Notes      string
+	SourceIDs  []int
 }
 
-// SynthesizedStory is one final curated story linked back to input candidates by ID.
+// IndexedSource is a compact source legend entry passed to synthesis (never includes raw URLs).
+type IndexedSource struct {
+	ID     int
+	Domain string
+	Title  string
+}
+
+// SynthesizedStory is one final curated story linked back to verified global source IDs.
 type SynthesizedStory struct {
-	CandidateIDs []int
+	SourceIDs    []int
 	Topic        string
 	Importance   string
 	Rank         int
@@ -103,7 +105,7 @@ type SynthesizedStory struct {
 	Tags         []string
 }
 
-// SynthesisRequest configures the final cross-topic deduplication and ranking pass.
+// SynthesisRequest configures the final cross-topic deduplication, formatting, and ranking pass.
 type SynthesisRequest struct {
 	DomainName          string
 	Date                string
@@ -113,7 +115,8 @@ type SynthesisRequest struct {
 	ExcludedTopTopicIDs []string
 	TopicPriorityOrder  []string
 	RecentTitles        []db.RecentStory
-	Candidates          []IndexedCandidate
+	TopicNotes          []TopicNotes
+	Sources             []IndexedSource
 	TopCount            int
 	Model               string
 }

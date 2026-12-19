@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"newswatcher/internal/config"
 	"newswatcher/internal/db"
@@ -190,17 +191,29 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		if oc.resp.ModelUsed != "" {
 			modelUsed = oc.resp.ModelUsed
 		}
+		validRawSources := 0
 		for _, src := range oc.resp.RawSources {
-			if src.URI != "" {
-				rawURIs = append(rawURIs, src.URI)
+			if uri := strings.TrimSpace(src.URI); uri != "" {
+				validRawSources++
+				rawURIs = append(rawURIs, uri)
 			}
 		}
+		hasNotes := strings.TrimSpace(oc.resp.Notes) != ""
 		r.logger.Info("topic search complete",
 			"topic", oc.topic.ID,
-			"candidates", len(oc.resp.Candidates),
-			"raw_sources", len(oc.resp.RawSources),
+			"has_notes", hasNotes,
+			"raw_sources", validRawSources,
+			"supports", len(oc.resp.Supports),
 			"queries", len(oc.resp.SearchQueries),
 		)
+		if hasNotes && validRawSources == 0 {
+			msg := fmt.Sprintf("topic %s: research notes returned with 0 grounding sources", oc.topic.ID)
+			r.logger.Warn("topic search returned no grounding sources",
+				"topic", oc.topic.ID,
+				"queries", len(oc.resp.SearchQueries),
+			)
+			runErrors = append(runErrors, msg)
+		}
 	}
 
 	if succeededTopics == 0 {
@@ -209,103 +222,105 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		return nil, fmt.Errorf("all topic searches failed: %s", errSummary)
 	}
 
-	// Pass 2: Resolve all grounding redirect URIs to clean canonical URLs (1-hop Location header).
+	// Pass 2: Resolve all grounding redirect URIs to clean canonical URLs (1-hop Location header),
+	// assign global [S#] source IDs, and inject inline citation markers into each topic's notes.
 	resolvedByURI, resolveFailures := r.resolver.ResolveBatch(ctx, rawURIs, r.cfg.Pipeline.URLResolveConcurrency)
 	if resolveFailures > 0 {
 		r.logger.Warn("some grounding URLs failed to resolve", "failures", resolveFailures)
 	}
 
-	// Deduplicate resolved grounding source URLs and build indexed candidates with verified sources.
-	seenGroundingURLs := make(map[string]struct{})
-	var candidates []enrichedCandidate
-	candByID := make(map[int]enrichedCandidate)
-
-	nextCandID := 1
+	sourceIDByURL := make(map[string]int)
+	sourceByID := make(map[int]db.Source)
+	var indexedSources []llm.IndexedSource
+	var topicNotes []llm.TopicNotes
+	nextSourceID := 1
 
 	for _, oc := range outcomes {
 		if oc.err != nil || oc.resp == nil {
 			continue
 		}
 
-		resolvedChunks := make([]db.Source, len(oc.resp.RawSources))
+		chunkToGlobalID := make([]int, len(oc.resp.RawSources))
+		var topicSourceIDs []int
+		seenTopicSource := make(map[int]struct{})
+
 		for idx, src := range oc.resp.RawSources {
-			if src.URI == "" {
+			uri := strings.TrimSpace(src.URI)
+			if uri == "" {
 				continue
 			}
-			cleanURL := resolvedByURI[src.URI]
+			cleanURL := resolvedByURI[uri]
 			if cleanURL == "" {
-				cleanURL = CanonicalizeURL(src.URI)
+				cleanURL = CanonicalizeURL(uri)
 			}
 			dom := ExtractDomain(cleanURL)
-			title := src.Title
+			title := strings.TrimSpace(src.Title)
 			if title == "" {
 				title = dom
 			}
-			resolvedChunks[idx] = db.Source{
-				Title:  title,
-				URL:    cleanURL,
-				Domain: dom,
-			}
-			seenGroundingURLs[cleanURL] = struct{}{}
-		}
 
-		for _, c := range oc.resp.Candidates {
-			if strings.TrimSpace(c.Title) == "" {
-				continue
-			}
-			var srcs []db.Source
-			var domains []string
-			seenURL := make(map[string]struct{})
-			seenDom := make(map[string]struct{})
-
-			for _, chunkIdx := range c.SourceIndices {
-				if chunkIdx < 0 || chunkIdx >= len(resolvedChunks) {
-					continue
+			globalID, exists := sourceIDByURL[cleanURL]
+			if !exists {
+				globalID = nextSourceID
+				nextSourceID++
+				sourceIDByURL[cleanURL] = globalID
+				sourceByID[globalID] = db.Source{
+					Title:  title,
+					URL:    cleanURL,
+					Domain: dom,
 				}
-				rs := resolvedChunks[chunkIdx]
-				if rs.URL == "" {
-					continue
-				}
-				if _, dup := seenURL[rs.URL]; dup {
-					continue
-				}
-				seenURL[rs.URL] = struct{}{}
-				srcs = append(srcs, rs)
-				if rs.Domain != "" {
-					if _, dup := seenDom[rs.Domain]; !dup {
-						seenDom[rs.Domain] = struct{}{}
-						domains = append(domains, rs.Domain)
+				indexedSources = append(indexedSources, llm.IndexedSource{
+					ID:     globalID,
+					Domain: dom,
+					Title:  title,
+				})
+			} else if prev := sourceByID[globalID]; title != "" && strings.EqualFold(prev.Title, prev.Domain) && !strings.EqualFold(title, dom) {
+				prev.Title = title
+				sourceByID[globalID] = prev
+				for i := range indexedSources {
+					if indexedSources[i].ID == globalID {
+						indexedSources[i].Title = title
+						break
 					}
 				}
 			}
 
-			ec := enrichedCandidate{
-				indexed: llm.IndexedCandidate{
-					ID:            nextCandID,
-					Topic:         oc.topic.ID,
-					Title:         c.Title,
-					Hook:          c.Hook,
-					Summary:       c.Summary,
-					WhyItMatters:  c.WhyItMatters,
-					Tags:          c.Tags,
-					SourceDomains: domains,
-				},
-				sources: srcs,
+			chunkToGlobalID[idx] = globalID
+			if _, dup := seenTopicSource[globalID]; !dup {
+				seenTopicSource[globalID] = struct{}{}
+				topicSourceIDs = append(topicSourceIDs, globalID)
 			}
-			candidates = append(candidates, ec)
-			candByID[nextCandID] = ec
-			nextCandID++
 		}
+
+		if strings.TrimSpace(oc.resp.Notes) == "" {
+			continue
+		}
+
+		annotatedNotes, inlineCitations := annotateNotesWithCitations(oc.resp.Notes, oc.resp.Supports, chunkToGlobalID)
+		if len(topicSourceIDs) > 0 && inlineCitations == 0 {
+			r.logger.Warn("topic had grounding sources without inline supports; relying on topic source legend",
+				"topic", oc.topic.ID,
+				"sources", len(topicSourceIDs),
+			)
+		}
+
+		topicNotes = append(topicNotes, llm.TopicNotes{
+			TopicID:    oc.topic.ID,
+			TopicName:  oc.topic.Name,
+			MaxStories: oc.topic.EffectiveMaxStories(r.cfg.Pipeline.MaxStoriesPerTopic),
+			Notes:      annotatedNotes,
+			SourceIDs:  topicSourceIDs,
+		})
 	}
 
-	if len(candidates) == 0 {
-		msg := "no candidate stories returned across all topics"
+	if len(topicNotes) == 0 {
+		msg := "no topic research notes returned across all topics"
 		runErrors = append(runErrors, msg)
 		r.recordErrorLog(ctx, opts.DryRun, domainID, startedAt, modelUsed, totalUsage, strings.Join(runErrors, "; "))
 		return nil, errors.New(msg)
 	}
 
-	// Pass 3: Editorial synthesis (cross-topic dedup, Top N selection, importance ranking).
+	// Pass 3: Editorial synthesis (cross-topic dedup, Top N selection, strict JSON formatting).
 	validTopics := make([]string, 0, len(topics))
 	validTopicSet := make(map[string]struct{}, len(topics))
 	var excludedTopIDs []string
@@ -341,24 +356,15 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		}
 	}
 
-	indexedInputs := make([]llm.IndexedCandidate, len(candidates))
-	for i, c := range candidates {
-		indexedInputs[i] = c.indexed
-	}
-
 	topCount := r.cfg.Pipeline.TopStoriesCount
-	if topCount > len(indexedInputs) {
-		topCount = len(indexedInputs)
-	}
-
 	synthModel := r.cfg.EffectiveSynthesisModel()
 	r.logger.Info("synthesizing edition",
-		"candidates", len(indexedInputs),
+		"topic_notes", len(topicNotes),
+		"sources", len(indexedSources),
 		"top_count", topCount,
 		"model", synthModel,
 	)
 
-	var finalStories []db.StoryInput
 	synthResp, synthErr := r.provider.SynthesizeEdition(ctx, llm.SynthesisRequest{
 		DomainName:          domCfg.Name,
 		Date:                editionDate,
@@ -368,71 +374,77 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		ExcludedTopTopicIDs: excludedTopIDs,
 		TopicPriorityOrder:  topicPriorityOrder,
 		RecentTitles:        recentTitles,
-		Candidates:          indexedInputs,
+		TopicNotes:          topicNotes,
+		Sources:             indexedSources,
 		TopCount:            topCount,
 		Model:               synthModel,
 	})
 	if synthErr != nil {
-		msg := fmt.Sprintf("synthesis pass failed (falling back to raw candidates): %v", synthErr)
-		r.logger.Warn(msg)
+		msg := fmt.Sprintf("synthesis pass failed: %v", synthErr)
+		r.logger.Error("synthesis pass failed", "err", synthErr)
 		runErrors = append(runErrors, msg)
-		finalStories = fallbackStoriesFromCandidates(candidates, topCount)
-	} else {
-		totalUsage.Add(synthResp.Usage)
-		for _, s := range synthResp.Stories {
-			if strings.TrimSpace(s.Title) == "" {
+		r.recordErrorLog(ctx, opts.DryRun, domainID, startedAt, modelUsed, totalUsage, strings.Join(runErrors, "; "))
+		return nil, fmt.Errorf("synthesis pass failed: %w", synthErr)
+	}
+
+	totalUsage.Add(synthResp.Usage)
+	var finalStories []db.StoryInput
+	unsourcedStories := 0
+	for _, s := range synthResp.Stories {
+		if strings.TrimSpace(s.Title) == "" {
+			continue
+		}
+		var mergedSources []db.Source
+		seenURL := make(map[string]struct{})
+		for _, sid := range s.SourceIDs {
+			src, ok := sourceByID[sid]
+			if !ok {
 				continue
 			}
-			var mergedSources []db.Source
-			seenURL := make(map[string]struct{})
-			fallbackTopic := ""
-
-			for _, cid := range s.CandidateIDs {
-				ec, ok := candByID[cid]
-				if !ok {
-					continue
-				}
-				if fallbackTopic == "" {
-					fallbackTopic = ec.indexed.Topic
-				}
-				for _, src := range ec.sources {
-					if _, dup := seenURL[src.URL]; dup {
-						continue
-					}
-					seenURL[src.URL] = struct{}{}
-					mergedSources = append(mergedSources, src)
-				}
+			if _, dup := seenURL[src.URL]; dup {
+				continue
 			}
-
-			topicID := s.Topic
-			if _, ok := validTopicSet[topicID]; !ok {
-				if fallbackTopic != "" {
-					topicID = fallbackTopic
-				} else {
-					topicID = topics[0].ID
-				}
-			}
-
-			imp := normalizeImportance(s.Importance)
-			finalStories = append(finalStories, db.StoryInput{
-				Topic:        topicID,
-				Importance:   imp,
-				Rank:         s.Rank,
-				Title:        s.Title,
-				Hook:         s.Hook,
-				Summary:      s.Summary,
-				WhyItMatters: s.WhyItMatters,
-				Sources:      mergedSources,
-				Tags:         s.Tags,
-			})
+			seenURL[src.URL] = struct{}{}
+			mergedSources = append(mergedSources, src)
+		}
+		if len(mergedSources) == 0 {
+			unsourcedStories++
 		}
 
-		if len(finalStories) == 0 {
-			msg := "synthesis returned 0 stories (falling back to raw candidates)"
-			r.logger.Warn(msg)
-			runErrors = append(runErrors, msg)
-			finalStories = fallbackStoriesFromCandidates(candidates, topCount)
+		topicID := s.Topic
+		if _, ok := validTopicSet[topicID]; !ok {
+			topicID = topics[0].ID
 		}
+
+		imp := normalizeImportance(s.Importance)
+		finalStories = append(finalStories, db.StoryInput{
+			Topic:        topicID,
+			Importance:   imp,
+			Rank:         s.Rank,
+			Title:        s.Title,
+			Hook:         s.Hook,
+			Summary:      s.Summary,
+			WhyItMatters: s.WhyItMatters,
+			Sources:      mergedSources,
+			Tags:         s.Tags,
+		})
+	}
+
+	if len(finalStories) == 0 {
+		msg := "synthesis returned 0 stories"
+		r.logger.Error(msg)
+		runErrors = append(runErrors, msg)
+		r.recordErrorLog(ctx, opts.DryRun, domainID, startedAt, modelUsed, totalUsage, strings.Join(runErrors, "; "))
+		return nil, errors.New(msg)
+	}
+
+	if unsourcedStories > 0 {
+		msg := fmt.Sprintf("%d synthesized stories have 0 verified sources", unsourcedStories)
+		r.logger.Warn("synthesized stories missing sources",
+			"unsourced_stories", unsourcedStories,
+			"total_stories", len(finalStories),
+		)
+		runErrors = append(runErrors, msg)
 	}
 
 	enforceTopExclusions(finalStories, excludedTopSet, topicPriorities, topCount)
@@ -442,7 +454,7 @@ func (r *Runner) Run(ctx context.Context, opts RunOptions) (*RunResult, error) {
 		status = "partial"
 	}
 
-	rawCount := len(seenGroundingURLs)
+	rawCount := len(sourceByID)
 	finishedAt := r.nowFunc().UTC()
 	var editionID int64
 
@@ -672,29 +684,82 @@ func enforceTopExclusions(stories []db.StoryInput, excluded map[string]struct{},
 	assignTierRanks(stories)
 }
 
-type enrichedCandidate struct {
-	indexed llm.IndexedCandidate
-	sources []db.Source
-}
-
-func fallbackStoriesFromCandidates(cands []enrichedCandidate, topCount int) []db.StoryInput {
-	out := make([]db.StoryInput, 0, len(cands))
-	for i, c := range cands {
-		imp := "standard"
-		if i < topCount {
-			imp = "top"
-		}
-		out = append(out, db.StoryInput{
-			Topic:        c.indexed.Topic,
-			Importance:   imp,
-			Rank:         i + 1,
-			Title:        c.indexed.Title,
-			Hook:         c.indexed.Hook,
-			Summary:      c.indexed.Summary,
-			WhyItMatters: c.indexed.WhyItMatters,
-			Sources:      c.sources,
-			Tags:         c.indexed.Tags,
-		})
+// annotateNotesWithCitations inserts inline [S#] citation markers into raw topic notes at
+// each grounding support's UTF-8 byte EndIndex (Google's add_citations pattern), returning
+// the annotated notes and the number of distinct insertion points applied.
+func annotateNotesWithCitations(notes string, supports []llm.GroundingSupport, chunkToGlobalID []int) (string, int) {
+	if notes == "" || len(supports) == 0 || len(chunkToGlobalID) == 0 {
+		return notes, 0
 	}
-	return out
+
+	idsAtPos := make(map[int][]int)
+	seenAtPos := make(map[int]map[int]struct{})
+
+	for _, sup := range supports {
+		pos := sup.EndIndex
+		if pos <= 0 && sup.Text != "" {
+			if idx := strings.Index(notes, sup.Text); idx >= 0 {
+				pos = idx + len(sup.Text)
+			}
+		}
+		if pos <= 0 {
+			continue
+		}
+		if pos > len(notes) {
+			pos = len(notes)
+		}
+		for pos < len(notes) && !utf8.RuneStart(notes[pos]) {
+			pos++
+		}
+		for pos > 0 && (notes[pos-1] == '\n' || notes[pos-1] == '\r') {
+			pos--
+		}
+		if pos <= 0 {
+			continue
+		}
+
+		for _, chunkIdx := range sup.SourceIndices {
+			if chunkIdx < 0 || chunkIdx >= len(chunkToGlobalID) {
+				continue
+			}
+			globalID := chunkToGlobalID[chunkIdx]
+			if globalID <= 0 {
+				continue
+			}
+			if seenAtPos[pos] == nil {
+				seenAtPos[pos] = make(map[int]struct{})
+			}
+			if _, dup := seenAtPos[pos][globalID]; dup {
+				continue
+			}
+			seenAtPos[pos][globalID] = struct{}{}
+			idsAtPos[pos] = append(idsAtPos[pos], globalID)
+		}
+	}
+
+	if len(idsAtPos) == 0 {
+		return notes, 0
+	}
+
+	positions := make([]int, 0, len(idsAtPos))
+	for pos := range idsAtPos {
+		positions = append(positions, pos)
+	}
+	sort.Ints(positions)
+
+	var b strings.Builder
+	b.Grow(len(notes) + len(positions)*12)
+	cursor := 0
+	for _, pos := range positions {
+		b.WriteString(notes[cursor:pos])
+		if pos > 0 && notes[pos-1] != ' ' && notes[pos-1] != '\t' {
+			b.WriteByte(' ')
+		}
+		for _, id := range idsAtPos[pos] {
+			fmt.Fprintf(&b, "[S%d]", id)
+		}
+		cursor = pos
+	}
+	b.WriteString(notes[cursor:])
+	return b.String(), len(positions)
 }

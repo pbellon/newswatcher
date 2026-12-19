@@ -11,8 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"newswatcher/internal/db"
 )
 
 const defaultGeminiBaseURL = "https://generativelanguage.googleapis.com/v1beta"
@@ -64,10 +62,10 @@ func (g *GeminiProvider) Name() string {
 // --- Wire payloads ---
 
 type geminiRequest struct {
-	SystemInstruction *geminiContent         `json:"systemInstruction,omitempty"`
-	Contents          []geminiContent        `json:"contents"`
-	Tools             []geminiTool           `json:"tools,omitempty"`
-	GenerationConfig  geminiGenerationConfig `json:"generationConfig"`
+	SystemInstruction *geminiContent          `json:"systemInstruction,omitempty"`
+	Contents          []geminiContent         `json:"contents"`
+	Tools             []geminiTool            `json:"tools,omitempty"`
+	GenerationConfig  *geminiGenerationConfig `json:"generationConfig,omitempty"`
 }
 
 type geminiContent struct {
@@ -132,20 +130,23 @@ type geminiGroundingSupport struct {
 }
 
 type geminiSegment struct {
+	PartIndex  *int   `json:"partIndex,omitempty"`
 	StartIndex int    `json:"startIndex"`
 	EndIndex   int    `json:"endIndex"`
 	Text       string `json:"text"`
 }
 
 type geminiUsage struct {
-	PromptTokenCount     int `json:"promptTokenCount"`
-	CandidatesTokenCount int `json:"candidatesTokenCount"`
-	ThoughtsTokenCount   int `json:"thoughtsTokenCount"`
-	TotalTokenCount      int `json:"totalTokenCount"`
+	PromptTokenCount        int `json:"promptTokenCount"`
+	ToolUsePromptTokenCount int `json:"toolUsePromptTokenCount"`
+	CandidatesTokenCount    int `json:"candidatesTokenCount"`
+	ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
+	TotalTokenCount         int `json:"totalTokenCount"`
 }
 
-// SearchTopic runs a grounded Google Search pass for a single topic and maps
-// groundingMetadata.groundingSupports back to each extracted candidate story.
+// SearchTopic runs a grounded Google Search pass in plain text (without structured-output
+// schema constraints, which can suppress groundingMetadata in Gemini) and returns the raw
+// research notes alongside UTF-8 grounding supports and redirect source URIs.
 func (g *GeminiProvider) SearchTopic(ctx context.Context, req TopicSearchRequest) (*TopicSearchResponse, error) {
 	if req.Model == "" {
 		return nil, errors.New("gemini SearchTopic: model is required")
@@ -155,31 +156,32 @@ func (g *GeminiProvider) SearchTopic(ctx context.Context, req TopicSearchRequest
 		maxStories = 6
 	}
 
+	baseUserPrompt := buildTopicUserPrompt(req, maxStories)
 	payload := geminiRequest{
 		SystemInstruction: &geminiContent{
 			Parts: []geminiPart{{Text: buildTopicSystemPrompt(req.EditorialProfile, req.Language)}},
 		},
 		Contents: []geminiContent{{
 			Role:  "user",
-			Parts: []geminiPart{{Text: buildTopicUserPrompt(req, maxStories)}},
+			Parts: []geminiPart{{Text: baseUserPrompt}},
 		}},
 		Tools: []geminiTool{{GoogleSearch: &struct{}{}}},
-		GenerationConfig: geminiGenerationConfig{
-			ResponseMimeType: "application/json",
-			ResponseSchema:   topicSearchSchema(),
-		},
 	}
 	if g.thinkingLevel != "" {
-		payload.GenerationConfig.ThinkingConfig = &geminiThinkingConfig{
-			ThinkingLevel: g.thinkingLevel,
+		payload.GenerationConfig = &geminiGenerationConfig{
+			ThinkingConfig: &geminiThinkingConfig{
+				ThinkingLevel: g.thinkingLevel,
+			},
 		}
 	}
 
 	var totalUsage TokenUsage
 	var out *TopicSearchResponse
+	retrySuffix := ""
+
 	for attempt := 1; attempt <= 2; attempt++ {
 		if attempt == 2 {
-			payload.Contents[0].Parts[0].Text += "\n\nIMPORTANT: You ran zero web searches on the first attempt. You MUST use the google_search tool to source and verify every news item."
+			payload.Contents[0].Parts[0].Text = baseUserPrompt + retrySuffix
 		}
 
 		resp, err := g.generateContent(ctx, req.Model, payload)
@@ -187,22 +189,20 @@ func (g *GeminiProvider) SearchTopic(ctx context.Context, req TopicSearchRequest
 			return nil, fmt.Errorf("gemini SearchTopic(%s): %w", req.TopicID, err)
 		}
 
-		rawJSON, cand, err := extractPrimaryCandidateJSON(resp)
+		rawText, partOffsets, cand, err := extractPrimaryCandidateText(resp)
 		if err != nil {
 			return nil, fmt.Errorf("gemini SearchTopic(%s): %w", req.TopicID, err)
 		}
 
-		stories, spans, err := parseCandidateStoriesWithSpans([]byte(rawJSON))
-		if err != nil {
-			return nil, fmt.Errorf("gemini SearchTopic(%s) parse JSON: %w", req.TopicID, err)
-		}
-
 		var rawSources []GroundedSource
+		var supports []GroundingSupport
 		var queries []string
+		validSourceCount := 0
 		if cand.GroundingMetadata != nil {
 			queries = cand.GroundingMetadata.WebSearchQueries
 			for _, ch := range cand.GroundingMetadata.GroundingChunks {
 				if ch.Web != nil && strings.TrimSpace(ch.Web.URI) != "" {
+					validSourceCount++
 					rawSources = append(rawSources, GroundedSource{
 						Title: strings.TrimSpace(ch.Web.Title),
 						URI:   strings.TrimSpace(ch.Web.URI),
@@ -212,7 +212,13 @@ func (g *GeminiProvider) SearchTopic(ctx context.Context, req TopicSearchRequest
 					rawSources = append(rawSources, GroundedSource{})
 				}
 			}
-			assignGroundingSources(stories, spans, []byte(rawJSON), cand.GroundingMetadata.GroundingSupports, len(rawSources))
+			supports = extractGroundingSupports(rawText, partOffsets, cand.GroundingMetadata.GroundingSupports, len(rawSources))
+		}
+
+		notes := rawText
+		if isNoStoriesNotes(notes) {
+			notes = ""
+			supports = nil
 		}
 
 		modelUsed := resp.ModelVersion
@@ -228,25 +234,35 @@ func (g *GeminiProvider) SearchTopic(ctx context.Context, req TopicSearchRequest
 		})
 
 		out = &TopicSearchResponse{
-			Candidates:    stories,
+			Notes:         notes,
+			Supports:      supports,
 			RawSources:    rawSources,
 			SearchQueries: queries,
 			Usage:         totalUsage,
 			ModelUsed:     modelUsed,
 		}
-		if len(rawSources) > 0 || len(queries) > 0 {
+
+		if notes == "" {
+			if validSourceCount > 0 || len(queries) > 0 {
+				return out, nil
+			}
+			retrySuffix = "\n\nIMPORTANT: You ran zero web searches on the first attempt. You MUST use the google_search tool to verify whether notable recent developments exist before concluding NONE."
+			continue
+		}
+		if validSourceCount > 0 {
 			return out, nil
 		}
+		retrySuffix = "\n\nIMPORTANT: Your previous response returned zero grounded web sources. You MUST use the google_search tool and directly ground every reported story in live web search results."
 	}
 	return out, nil
 }
 
-// SynthesizeEdition runs the cross-topic deduplication and editorial ranking pass.
+// SynthesizeEdition runs the cross-topic deduplication, editorial formatting, and ranking pass.
 func (g *GeminiProvider) SynthesizeEdition(ctx context.Context, req SynthesisRequest) (*SynthesisResponse, error) {
 	if req.Model == "" {
 		return nil, errors.New("gemini SynthesizeEdition: model is required")
 	}
-	if len(req.Candidates) == 0 {
+	if len(req.TopicNotes) == 0 {
 		return &SynthesisResponse{ModelUsed: req.Model}, nil
 	}
 
@@ -258,7 +274,7 @@ func (g *GeminiProvider) SynthesizeEdition(ctx context.Context, req SynthesisReq
 			Role:  "user",
 			Parts: []geminiPart{{Text: buildSynthesisUserPrompt(req)}},
 		}},
-		GenerationConfig: geminiGenerationConfig{
+		GenerationConfig: &geminiGenerationConfig{
 			ResponseMimeType: "application/json",
 			ResponseSchema:   synthesisSchema(req.ValidTopicIDs),
 		},
@@ -274,14 +290,14 @@ func (g *GeminiProvider) SynthesizeEdition(ctx context.Context, req SynthesisReq
 		return nil, fmt.Errorf("gemini SynthesizeEdition: %w", err)
 	}
 
-	rawJSON, _, err := extractPrimaryCandidateJSON(resp)
+	rawText, _, _, err := extractPrimaryCandidateText(resp)
 	if err != nil {
 		return nil, fmt.Errorf("gemini SynthesizeEdition: %w", err)
 	}
 
 	var parsed struct {
 		Stories []struct {
-			CandidateIDs []int    `json:"candidate_ids"`
+			SourceIDs    []int    `json:"source_ids"`
 			Topic        string   `json:"topic"`
 			Importance   string   `json:"importance"`
 			Rank         int      `json:"rank"`
@@ -292,14 +308,14 @@ func (g *GeminiProvider) SynthesizeEdition(ctx context.Context, req SynthesisReq
 			Tags         []string `json:"tags"`
 		} `json:"stories"`
 	}
-	if err := json.Unmarshal([]byte(rawJSON), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimSpace(rawText)), &parsed); err != nil {
 		return nil, fmt.Errorf("gemini SynthesizeEdition parse JSON: %w", err)
 	}
 
 	stories := make([]SynthesizedStory, 0, len(parsed.Stories))
 	for _, s := range parsed.Stories {
 		stories = append(stories, SynthesizedStory{
-			CandidateIDs: s.CandidateIDs,
+			SourceIDs:    s.SourceIDs,
 			Topic:        strings.TrimSpace(s.Topic),
 			Importance:   strings.TrimSpace(s.Importance),
 			Rank:         s.Rank,
@@ -392,132 +408,59 @@ func (g *GeminiProvider) generateContent(ctx context.Context, model string, payl
 	return nil, lastErr
 }
 
-func extractPrimaryCandidateJSON(resp *geminiResponse) (string, *geminiCandidate, error) {
+// extractPrimaryCandidateText concatenates all non-thought text parts while preserving exact
+// raw byte offsets (without trimming leading whitespace) and recording each part's byte offset
+// for groundingSupports.segment.partIndex alignment.
+func extractPrimaryCandidateText(resp *geminiResponse) (string, map[int]int, *geminiCandidate, error) {
 	if len(resp.Candidates) == 0 {
-		return "", nil, errors.New("empty candidates list")
+		return "", nil, nil, errors.New("empty candidates list")
 	}
 	cand := &resp.Candidates[0]
-	var parts []string
-	for _, p := range cand.Content.Parts {
-		if p.Thought {
+	var b strings.Builder
+	partOffsets := make(map[int]int)
+	for idx, p := range cand.Content.Parts {
+		if p.Thought || p.Text == "" {
 			continue
 		}
-		if strings.TrimSpace(p.Text) != "" {
-			parts = append(parts, p.Text)
-		}
+		partOffsets[idx] = b.Len()
+		b.WriteString(p.Text)
 	}
-	text := strings.TrimSpace(strings.Join(parts, ""))
-	if text == "" {
-		return "", nil, fmt.Errorf("empty candidate text (finishReason=%q)", cand.FinishReason)
+	text := b.String()
+	if strings.TrimSpace(text) == "" {
+		return "", nil, nil, fmt.Errorf("empty candidate text (finishReason=%q)", cand.FinishReason)
 	}
-	return text, cand, nil
+	return text, partOffsets, cand, nil
 }
 
-type byteSpan struct {
-	start int
-	end   int
-}
-
-// parseCandidateStoriesWithSpans parses {"stories":[...]} while recording the exact
-// UTF-8 byte offsets [start, end] of each story JSON object inside rawJSON.
-func parseCandidateStoriesWithSpans(rawJSON []byte) ([]CandidateStory, []byteSpan, error) {
-	dec := json.NewDecoder(bytes.NewReader(rawJSON))
-
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, nil, err
-	}
-	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
-		return nil, nil, fmt.Errorf("expected top-level JSON object, got %v", tok)
-	}
-
-	var stories []CandidateStory
-	var spans []byteSpan
-
-	for dec.More() {
-		keyTok, err := dec.Token()
-		if err != nil {
-			return nil, nil, err
-		}
-		key, _ := keyTok.(string)
-		if key != "stories" {
-			var skip json.RawMessage
-			if err := dec.Decode(&skip); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-
-		arrTok, err := dec.Token()
-		if err != nil {
-			return nil, nil, err
-		}
-		if delim, ok := arrTok.(json.Delim); !ok || delim != '[' {
-			return nil, nil, fmt.Errorf("expected stories array, got %v", arrTok)
-		}
-
-		for dec.More() {
-			start := skipWSAndComma(rawJSON, int(dec.InputOffset()))
-			var item struct {
-				Title        string   `json:"title"`
-				Hook         string   `json:"hook"`
-				Summary      string   `json:"summary"`
-				WhyItMatters string   `json:"why_it_matters"`
-				Tags         []string `json:"tags"`
-			}
-			if err := dec.Decode(&item); err != nil {
-				return nil, nil, err
-			}
-			end := int(dec.InputOffset())
-			stories = append(stories, CandidateStory{
-				Title:        strings.TrimSpace(item.Title),
-				Hook:         strings.TrimSpace(item.Hook),
-				Summary:      strings.TrimSpace(item.Summary),
-				WhyItMatters: strings.TrimSpace(item.WhyItMatters),
-				Tags:         cleanTags(item.Tags),
-			})
-			spans = append(spans, byteSpan{start: start, end: end})
-		}
-
-		if _, err := dec.Token(); err != nil { // closing ']'
-			return nil, nil, err
-		}
-	}
-
-	return stories, spans, nil
-}
-
-func skipWSAndComma(b []byte, pos int) int {
-	for pos < len(b) && (b[pos] == ' ' || b[pos] == '\t' || b[pos] == '\n' || b[pos] == '\r' || b[pos] == ',') {
-		pos++
-	}
-	return pos
-}
-
-// assignGroundingSources maps Gemini's groundingSupports to each story using
-// UTF-8 byte EndIndex. Empirically, Gemini's sentence splitter can leave StartIndex
-// in a prior JSON element when minified JSON separates objects without periods,
-// while EndIndex reliably anchors at the end of the grounded claim.
-func assignGroundingSources(
-	stories []CandidateStory,
-	spans []byteSpan,
-	rawJSON []byte,
+// extractGroundingSupports normalizes Gemini's UTF-8 byte-offset groundingSupports into
+// provider-level GroundingSupport spans anchored into rawText.
+func extractGroundingSupports(
+	rawText string,
+	partOffsets map[int]int,
 	supports []geminiGroundingSupport,
 	chunkCount int,
-) {
-	if len(stories) == 0 || len(supports) == 0 || chunkCount == 0 {
-		return
+) []GroundingSupport {
+	if rawText == "" || len(supports) == 0 || chunkCount == 0 {
+		return nil
 	}
 
-	seenPerStory := make([]map[int]struct{}, len(stories))
-	for i := range stories {
-		seenPerStory[i] = make(map[int]struct{})
-	}
-
+	out := make([]GroundingSupport, 0, len(supports))
 	for _, sup := range supports {
+		offset := 0
+		if sup.Segment.PartIndex != nil {
+			if off, ok := partOffsets[*sup.Segment.PartIndex]; ok {
+				offset = off
+			}
+		}
+
+		startIdx := sup.Segment.StartIndex
 		endIdx := sup.Segment.EndIndex
-		if endIdx <= 0 && sup.Segment.Text != "" {
-			if pos := bytes.Index(rawJSON, []byte(sup.Segment.Text)); pos >= 0 {
+		if endIdx > 0 {
+			startIdx += offset
+			endIdx += offset
+		} else if sup.Segment.Text != "" {
+			if pos := strings.Index(rawText, sup.Segment.Text); pos >= 0 {
+				startIdx = pos
 				endIdx = pos + len(sup.Segment.Text)
 			}
 		}
@@ -525,158 +468,30 @@ func assignGroundingSources(
 			continue
 		}
 
-		targetIdx := -1
-		for i, sp := range spans {
-			if endIdx > sp.start && endIdx <= sp.end {
-				targetIdx = i
-				break
-			}
-		}
-		// Handle edge case where endIndex lands on the closing brace/comma immediately after a story.
-		if targetIdx < 0 {
-			for i, sp := range spans {
-				if endIdx >= sp.start && endIdx <= sp.end+2 {
-					targetIdx = i
-					break
-				}
-			}
-		}
-		if targetIdx < 0 {
-			continue
-		}
-
+		var valid []int
+		seen := make(map[int]struct{}, len(sup.GroundingChunkIndices))
 		for _, chunkIdx := range sup.GroundingChunkIndices {
 			if chunkIdx < 0 || chunkIdx >= chunkCount {
 				continue
 			}
-			if _, dup := seenPerStory[targetIdx][chunkIdx]; dup {
+			if _, dup := seen[chunkIdx]; dup {
 				continue
 			}
-			seenPerStory[targetIdx][chunkIdx] = struct{}{}
-			stories[targetIdx].SourceIndices = append(stories[targetIdx].SourceIndices, chunkIdx)
+			seen[chunkIdx] = struct{}{}
+			valid = append(valid, chunkIdx)
 		}
-	}
-}
-
-func buildTopicSystemPrompt(profile, language string) string {
-	var b strings.Builder
-	b.WriteString("You are the news collection and editorial extraction engine for Newswatcher.\n")
-	if language != "" {
-		fmt.Fprintf(&b, "Mandatory output language: %s.\n", language)
-	}
-	b.WriteString("You MUST use the Google Search tool to research and verify every recent news item (never answer solely from memory).\n")
-	b.WriteString("Do NOT include any URLs in text fields (sources are attributed automatically via grounding metadata).\n")
-	b.WriteString("Respond exclusively with valid JSON strictly matching the provided schema.\n")
-	if strings.TrimSpace(profile) != "" {
-		b.WriteString("\n--- EDITORIAL PROFILE ---\n")
-		b.WriteString(profile)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-func buildTopicUserPrompt(req TopicSearchRequest, maxStories int) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Edition date: %s\n", req.Date)
-	fmt.Fprintf(&b, "Domain: %s\n", req.DomainName)
-	fmt.Fprintf(&b, "Target topic: %s (id: %s)\n", req.TopicName, req.TopicID)
-	if req.TopicDescription != "" {
-		fmt.Fprintf(&b, "Scope: %s\n", req.TopicDescription)
-	}
-	if len(req.TopicGuidelines) > 0 {
-		b.WriteString("\nTopic-specific editorial guidelines:\n")
-		for _, g := range req.TopicGuidelines {
-			if trimmed := strings.TrimSpace(g); trimmed != "" {
-				fmt.Fprintf(&b, "- %s\n", trimmed)
-			}
+		if len(valid) == 0 {
+			continue
 		}
-	}
-	fmt.Fprintf(&b, "\nRun multiple targeted Google searches for notable developments from the last 24 to 48 hours on this topic, then extract up to %d distinct, verified, high-signal stories.\n", maxStories)
-	b.WriteString("If fewer solid stories exist today, return only the ones genuinely worth reading (never pad with noise).\n")
 
-	if len(req.RecentTitles) > 0 {
-		b.WriteString("\nStories already covered in recent editions (skip unless there is a major new factual development):\n")
-		for _, r := range req.RecentTitles {
-			fmt.Fprintf(&b, "- [%s | %s] %s\n", r.Date, r.Topic, r.Title)
-		}
+		out = append(out, GroundingSupport{
+			StartIndex:    startIdx,
+			EndIndex:      endIdx,
+			Text:          sup.Segment.Text,
+			SourceIndices: valid,
+		})
 	}
-	return b.String()
-}
-
-func buildSynthesisSystemPrompt(profile, language string, topCount int) string {
-	if topCount <= 0 {
-		topCount = 3
-	}
-	var b strings.Builder
-	b.WriteString("You are the managing editor of Newswatcher.\n")
-	if language != "" {
-		fmt.Fprintf(&b, "Mandatory output language: %s.\n", language)
-	}
-	fmt.Fprintf(&b, "Your mission: consolidate the per-topic candidate list into a cohesive, deduplicated daily edition with exactly %d stories ranked \"top\" (or fewer if total unique stories is smaller), and the remaining stories ranked \"standard\" or \"brief\".\n", topCount)
-	b.WriteString("Strict rules:\n")
-	b.WriteString("- Never invent any story absent from the provided candidates.\n")
-	b.WriteString("- Each output story MUST reference the exact numeric IDs of its source candidate(s) in `candidate_ids` (for cross-topic duplicates, merge them and list all merged IDs).\n")
-	b.WriteString("- Do NOT include any URLs in text fields.\n")
-	b.WriteString("- Assign ascending integer `rank` values starting at 1 within each importance tier.\n")
-	if strings.TrimSpace(profile) != "" {
-		b.WriteString("\n--- EDITORIAL PROFILE ---\n")
-		b.WriteString(profile)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-func buildSynthesisUserPrompt(req SynthesisRequest) string {
-	candJSON, _ := json.MarshalIndent(req.Candidates, "", "  ")
-	var b strings.Builder
-	fmt.Fprintf(&b, "Edition date: %s\n", req.Date)
-	fmt.Fprintf(&b, "Domain: %s\n", req.DomainName)
-	fmt.Fprintf(&b, "Valid topic IDs: %s\n", strings.Join(req.ValidTopicIDs, ", "))
-	fmt.Fprintf(&b, "Target \"top\" story count: %d\n", req.TopCount)
-	if len(req.ExcludedTopTopicIDs) > 0 {
-		fmt.Fprintf(&b, "Topics excluded from \"top\" tier (MUST NEVER be ranked \"top\"; assign \"standard\" or \"brief\" only): %s\n", strings.Join(req.ExcludedTopTopicIDs, ", "))
-	}
-	if len(req.TopicPriorityOrder) > 0 {
-		fmt.Fprintf(&b, "Topic priority for \"top\" selection (highest to lowest — strongly prefer higher-priority topics for \"top\"; lower-priority topics should only enter \"top\" for an exceptionally major event): %s\n", strings.Join(req.TopicPriorityOrder, " > "))
-	}
-
-	if len(req.RecentTitles) > 0 {
-		b.WriteString("\nStories already covered recently (drop simple repeats with no major new development):\n")
-		for _, r := range req.RecentTitles {
-			fmt.Fprintf(&b, "- [%s | %s] %s\n", r.Date, r.Topic, r.Title)
-		}
-	}
-
-	b.WriteString("\nCollected candidates (JSON):\n")
-	b.Write(candJSON)
-	b.WriteString("\n")
-	return b.String()
-}
-
-func topicSearchSchema() map[string]any {
-	return map[string]any{
-		"type": "OBJECT",
-		"properties": map[string]any{
-			"stories": map[string]any{
-				"type": "ARRAY",
-				"items": map[string]any{
-					"type": "OBJECT",
-					"properties": map[string]any{
-						"title":          map[string]any{"type": "STRING"},
-						"hook":           map[string]any{"type": "STRING"},
-						"summary":        map[string]any{"type": "STRING"},
-						"why_it_matters": map[string]any{"type": "STRING"},
-						"tags": map[string]any{
-							"type":  "ARRAY",
-							"items": map[string]any{"type": "STRING"},
-						},
-					},
-					"required": []string{"title", "hook", "summary", "why_it_matters", "tags"},
-				},
-			},
-		},
-		"required": []string{"stories"},
-	}
+	return out
 }
 
 func synthesisSchema(validTopics []string) map[string]any {
@@ -692,7 +507,7 @@ func synthesisSchema(validTopics []string) map[string]any {
 				"items": map[string]any{
 					"type": "OBJECT",
 					"properties": map[string]any{
-						"candidate_ids": map[string]any{
+						"source_ids": map[string]any{
 							"type":  "ARRAY",
 							"items": map[string]any{"type": "INTEGER"},
 						},
@@ -712,7 +527,7 @@ func synthesisSchema(validTopics []string) map[string]any {
 						},
 					},
 					"required": []string{
-						"candidate_ids", "topic", "importance", "rank",
+						"source_ids", "topic", "importance", "rank",
 						"title", "hook", "summary", "why_it_matters", "tags",
 					},
 				},
@@ -755,6 +570,3 @@ func sleepWithContext(ctx context.Context, d time.Duration) {
 	case <-timer.C:
 	}
 }
-
-// Keep unused import check satisfied cleanly when db.RecentStory is referenced only via types.
-var _ = db.RecentStory{}
